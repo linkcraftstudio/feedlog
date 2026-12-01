@@ -1,4 +1,5 @@
 import { lockFeedback } from './feedback-lock'
+import { statusChangeFields } from '../../shared/utils/status-change'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import type { z } from 'zod'
 import { board, comment, commentLike, conversation, message, post, postSearch, postSubscription, postUnread, vote } from '../db/schemas'
@@ -38,7 +39,7 @@ export async function updateFeedback(context: ContentContext, id: string, body: 
   const content = input.content ?? existing.content
   const changed = title !== existing.title || content !== existing.content
   const contentHash = changed ? computeContentHash(title, content) : existing.contentHash
-  const [record] = await context.db.update(post).set({ ...input, ...(changed ? { contentHash, excerpt: generateExcerpt(content) } : {}) }).where(and(eq(post.id, id), eq(post.orgId, context.orgId))).returning()
+  const [record] = await context.db.update(post).set({ ...input, ...statusChangeFields(existing.status, input.status), ...(changed ? { contentHash, excerpt: generateExcerpt(content) } : {}) }).where(and(eq(post.id, id), eq(post.orgId, context.orgId))).returning()
   if (changed) {
     const searchText = stripMarkdown(title + '\n' + content)
     await context.db.insert(postSearch).values({ postId: id, orgId: context.orgId, searchText }).onConflictDoUpdate({ target: postSearch.postId, set: { searchText } })

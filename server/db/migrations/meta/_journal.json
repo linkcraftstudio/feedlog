@@ -162,6 +162,13 @@
       "when": 1795507007623,
       "tag": "0022_member_suspension",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796152559289,
+      "tag": "0023_post_status_changed_at",
+      "breakpoints": true
     }
   ]
 }

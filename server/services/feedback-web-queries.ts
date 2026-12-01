@@ -7,6 +7,10 @@ import type { ContentReader } from './content-context'
 import { z } from 'zod'
 import { encodeWebCursor, decodeWebCursor } from './web-pagination'
 import { createError } from 'h3'
+import { roadmapColumnSort } from '../../shared/utils/status-change'
+
+// Order key of the Completed column. Rows that never changed status sort by creation.
+const statusChangedKey = sql<Date>`coalesce(${post.statusChangedAt}, ${post.createdAt})`
 
 export async function listPublicFeedback(context: ContentReader, input: { boardId?: string; status?: string[]; sort: string; order: string; cursor?: string; pageSize: number }, viewerId?: string) {
   const { db, orgId } = context
@@ -24,6 +28,10 @@ export async function listPublicFeedback(context: ContentReader, input: { boardI
         } else {
           conditions.push(sql`(${post.voteCount}, ${post.id}) > (${decoded.s}::int, ${decoded.id}::uuid)`)
         }
+      } else if (sort === 'statusChanged') {
+        conditions.push(order === 'desc'
+          ? sql`(${statusChangedKey}, ${post.id}) < (${decoded.s}::timestamptz, ${decoded.id}::uuid)`
+          : sql`(${statusChangedKey}, ${post.id}) > (${decoded.s}::timestamptz, ${decoded.id}::uuid)`)
       } else {
         if (order === 'desc') {
           conditions.push(sql`(${post.createdAt}, ${post.id}) < (${decoded.s}::timestamptz, ${decoded.id}::uuid)`)
@@ -36,7 +44,7 @@ export async function listPublicFeedback(context: ContentReader, input: { boardI
 
   const whereClause = conditions.length > 0 ? and(...conditions) : undefined
   const orderFn = order === 'desc' ? desc : asc
-  const sortCol = sort === 'votes' ? post.voteCount : post.createdAt
+  const sortCol = sort === 'votes' ? post.voteCount : sort === 'statusChanged' ? statusChangedKey : post.createdAt
 
   const result = await db
     .select({
@@ -52,7 +60,7 @@ export async function listPublicFeedback(context: ContentReader, input: { boardI
       authorImage: user.image,
       authorIsAnonymous: user.isAnonymous,
       createdAt: post.createdAt,
-      cursorKey: timestampCursorKey(post.createdAt),
+      cursorKey: timestampCursorKey(sort === 'statusChanged' ? statusChangedKey : post.createdAt),
     })
     .from(post)
     .leftJoin(user, eq(post.authorId, user.id))
@@ -333,12 +341,12 @@ export async function getRoadmap(context: ContentReader, boardId?: string, viewe
         authorImage: user.image,
         authorIsAnonymous: user.isAnonymous,
         createdAt: post.createdAt,
-      cursorKey: timestampCursorKey(post.createdAt),
+      cursorKey: timestampCursorKey(roadmapColumnSort(status) === 'statusChanged' ? statusChangedKey : post.createdAt),
       })
       .from(post)
       .leftJoin(user, eq(post.authorId, user.id))
       .where(and(...conditions))
-      .orderBy(desc(post.createdAt), desc(post.id))
+      .orderBy(desc(roadmapColumnSort(status) === 'statusChanged' ? statusChangedKey : post.createdAt), desc(post.id))
       .limit(PAGE_SIZE + 1)
   })
 
