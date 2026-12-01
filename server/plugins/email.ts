@@ -20,7 +20,7 @@ export default defineNitroPlugin(() => {
           headers: { Authorization: `Bearer ${resendApiKey}`, ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}) },
           body: { from, to, subject, html, text, headers },
           timeout: 10_000,
-          retry: 0,
+          ...RESEND_RETRY,
         })
         logger.info(`Email sent via Resend to=${to} id=${response.id}`)
       },

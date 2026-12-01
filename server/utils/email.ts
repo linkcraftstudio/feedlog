@@ -16,6 +16,21 @@ export interface EmailProvider {
   send(options: SendEmailOptions): Promise<void>
 }
 
+// Resend allows 10 requests a second per team and answers 429 above that, with
+// Retry-After in seconds. A status email loops over every follower of a post, so
+// a post with more than 10 followers goes faster than that. A 429 means that
+// Resend did not take the email, so sending it again cannot deliver it twice.
+export function resendRetryDelay(retryAfter: string | null | undefined): number {
+  const seconds = Number(retryAfter)
+  return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 5) * 1000 : 1000
+}
+
+export const RESEND_RETRY = {
+  retry: 3,
+  retryStatusCodes: [429],
+  retryDelay: (context: { response?: { headers: Headers } }) => resendRetryDelay(context.response?.headers.get('retry-after')),
+}
+
 // --- Registry ---
 const providers = new Map<string, EmailProvider>()
 
