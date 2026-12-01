@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { roadmapColumnSort } from '~~/shared/utils/status-change'
 import type { ComponentPublicInstance } from 'vue'
 import type { SerializeObject } from 'nitropack/types'
 
@@ -349,7 +350,7 @@ async function loadMore(status: RoadmapStatus) {
     const moreData = await useApiFetch<CursorPaginatedList<RoadmapItem>>('/api/posts', {
       query: {
         status,
-        sort: 'createdAt',
+        sort: roadmapColumnSort(status),
         cursor: col.nextCursor,
         pageSize: 10,
         boardId: props.boardId || undefined,

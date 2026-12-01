@@ -91,6 +91,7 @@ export const post = pgTable('post', {
   contentHash: varchar('content_hash', { length: 64 }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
+  statusChangedAt: timestamp('status_changed_at', { withTimezone: true }),
 }, (t) => [
   foreignKey({ name: 'post_source_conversation_fk', columns: [t.orgId, t.sourceConversationId], foreignColumns: [conversation.orgId, conversation.id] }),
   index('idx_post_source_conversation').on(t.orgId, t.sourceConversationId).where(sql`${t.sourceConversationId} IS NOT NULL`),
