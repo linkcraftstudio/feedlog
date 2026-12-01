@@ -1,6 +1,4 @@
 import { inboxRoute } from '../../../lib/inbox/http'
-import { inboxOpenActivity } from '../../../lib/inbox/unread'
-export default inboxRoute(async ({ runtime, orgId }) => {
-  const openConversations = await inboxOpenActivity(runtime, orgId)
-  return { openCount: openConversations.length, openConversations }
-})
+import { inboxSummary } from '../../../lib/inbox/unread'
+
+export default inboxRoute(({ runtime, orgId, userId }) => inboxSummary(runtime, orgId, userId))

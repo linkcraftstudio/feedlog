@@ -98,7 +98,7 @@ export async function prepareAgent(event: H3Event, actor: Actor, conversationId:
       execute: async ({ keys, question }) => {
         signal.throwIfAborted()
         const { rows } = await pool.query(`SELECT i.content FROM conversation_item i JOIN conversation c ON c.id=i.conversation_id
-          WHERE c.id=$1 AND c.org_id=$2 AND c.user_id=$3 AND i.seq <= $4
+          WHERE c.id=$1 AND c.org_id=$2 AND c.user_id=$3 AND i.seq <= $4 AND i.author_type IN ('customer','staff','agent')
           AND EXISTS (SELECT 1 FROM jsonb_array_elements(i.content->'parts') p WHERE p->>'type'='image'
             AND ($5::text[] IS NULL OR p->>'storage_key'=ANY($5))) ORDER BY i.seq DESC LIMIT 10`,
         [conversationId, actor.orgId, actor.customerId, trigger.seq, keys?.length ? keys : null])

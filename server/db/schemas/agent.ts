@@ -1,6 +1,7 @@
-import { pgTable, text, uuid, bigint, timestamp, jsonb, index, uniqueIndex, check, foreignKey } from 'drizzle-orm/pg-core'
+import { pgTable, text, uuid, bigint, timestamp, jsonb, index, uniqueIndex, unique, check, foreignKey } from 'drizzle-orm/pg-core'
 import type { PgTableExtraConfigValue } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'
+import { uuidv7 } from 'uuidv7'
 import type { Content, PageContext } from '../../../shared/agent/content'
 import type { RunTokenUsage } from '../../../shared/agent/usage'
 
@@ -8,7 +9,7 @@ import { user } from './auth'
 import { conversation } from './widget'
 export const conversationItem = pgTable('conversation_item', {
   id: text().primaryKey(), conversationId: uuid('conversation_id').notNull().references(() => conversation.id),
-  seq: bigint({ mode: 'number' }).notNull(), authorType: text('author_type').$type<'customer' | 'agent' | 'staff' | 'system'>().notNull(),
+  seq: bigint({ mode: 'number' }).notNull(), authorType: text('author_type').$type<'customer' | 'agent' | 'staff' | 'internal_note' | 'system'>().notNull(),
   authorUserId: text('author_user_id').references(() => user.id), content: jsonb().$type<Content>().notNull(),
   requestHash: text('request_hash'),
   context: jsonb().$type<PageContext>(), agentRunId: uuid('agent_run_id'),
@@ -19,8 +20,22 @@ export const conversationItem = pgTable('conversation_item', {
   check('item_id', sql`length(${t.id}) BETWEEN 1 AND 100`),
   check('item_seq', sql`${t.seq} > 0`),
   check('item_request_hash', sql`${t.requestHash} IS NULL OR ${t.requestHash} ~ '^[0-9a-f]{64}$'`),
-  check('item_author', sql`(${t.authorType} = 'customer' AND ${t.authorUserId} IS NOT NULL AND ${t.agentRunId} IS NULL) OR (${t.authorType} = 'agent' AND ${t.authorUserId} IS NULL AND ${t.agentRunId} IS NOT NULL AND ${t.context} IS NULL) OR (${t.authorType} = 'staff' AND ${t.authorUserId} IS NOT NULL AND ${t.agentRunId} IS NULL AND ${t.context} IS NULL) OR (${t.authorType} = 'system' AND ${t.agentRunId} IS NULL AND ${t.context} IS NULL)`),
+  check('item_author', sql`(${t.authorType} = 'customer' AND ${t.authorUserId} IS NOT NULL AND ${t.agentRunId} IS NULL) OR (${t.authorType} = 'agent' AND ${t.authorUserId} IS NULL AND ${t.agentRunId} IS NOT NULL AND ${t.context} IS NULL) OR (${t.authorType} = 'staff' AND ${t.authorUserId} IS NOT NULL AND ${t.agentRunId} IS NULL AND ${t.context} IS NULL) OR (${t.authorType} = 'internal_note' AND ${t.authorUserId} IS NOT NULL AND ${t.agentRunId} IS NULL AND ${t.context} IS NULL) OR (${t.authorType} = 'system' AND ${t.agentRunId} IS NULL AND ${t.context} IS NULL)`),
   check('item_content', sql`${t.content} ? 'parts' AND jsonb_typeof(${t.content}) = 'object' AND jsonb_typeof(${t.content}->'parts') = 'array' AND jsonb_array_length(${t.content}->'parts') > 0`),
+])
+export const inboxMention = pgTable('inbox_mention', {
+  id: uuid().primaryKey().$defaultFn(() => uuidv7()),
+  orgId: text('org_id').notNull(),
+  conversationId: uuid('conversation_id').notNull().references(() => conversation.id),
+  itemId: text('item_id').notNull().references(() => conversationItem.id),
+  mentionedUserId: text('mentioned_user_id').notNull().references(() => user.id),
+  authorUserId: text('author_user_id').notNull().references(() => user.id),
+  readAt: timestamp('read_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t): PgTableExtraConfigValue[] => [
+  unique('inbox_mention_item_user_unique').on(t.itemId, t.mentionedUserId),
+  index('idx_inbox_mention_user').on(t.orgId, t.mentionedUserId, sql`${t.createdAt} DESC`, sql`${t.id} DESC`),
+  index('idx_inbox_mention_conversation').on(t.orgId, t.conversationId, t.mentionedUserId),
 ])
 export const agentRun = pgTable('agent_run', {
   id: uuid().primaryKey(), conversationId: uuid('conversation_id').notNull().references(() => conversation.id),

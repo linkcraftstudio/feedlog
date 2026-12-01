@@ -1,5 +1,14 @@
 import { transaction } from '../agent/runtime'
-import { eventItem, recoverLocked, type ConversationRow, type InboxRuntime } from './service'
+import {
+  eventItem,
+  lookupActiveInboxMember,
+  lookupInactiveMemberReason,
+  lookupUserAssignee,
+  recoverLocked,
+  releaseInactiveInboxAssignees,
+  type ConversationRow,
+  type InboxRuntime,
+} from './service'
 import { deliverReplyTask } from './email'
 import { deliverHandoffEmail } from './handoff-email'
 import { emitConversationEvent } from '../../utils/conversation-events'
@@ -49,7 +58,31 @@ export async function inboxTick(runtime: InboxRuntime) {
             if (due.due && !due.running && ['ai_handling','pending','snoozed'].includes(row.status)) {
               const wake = row.status === 'snoozed'
               const status = wake ? 'open' : 'closed'
-              await client.query('UPDATE conversation SET status=$2,state_due_at=NULL WHERE id=$1', [row.id, status])
+              let nextAssignee = row.assignee_user_id ?? null
+              if (wake && nextAssignee) {
+                const activeMember = await lookupActiveInboxMember(client, row.org_id, nextAssignee)
+                if (!activeMember) {
+                  const [prevUser, reason] = await Promise.all([
+                    lookupUserAssignee(client, nextAssignee),
+                    lookupInactiveMemberReason(client, row.org_id, nextAssignee),
+                  ])
+                  await eventItem(client, row.id, {
+                    kind: 'unassigned',
+                    reason,
+                    fromStatus: 'open',
+                    toStatus: 'open',
+                    fromAssigneeId: nextAssignee,
+                    fromAssigneeName: prevUser?.name ?? null,
+                  })
+                  nextAssignee = null
+                }
+              }
+              await client.query(
+                wake
+                  ? "UPDATE conversation SET status='open',state_due_at=NULL,assignee_user_id=$2,waiting_since=clock_timestamp(),staff_activity_at=clock_timestamp() WHERE id=$1"
+                  : "UPDATE conversation SET status='closed',state_due_at=NULL,waiting_since=NULL WHERE id=$1",
+                wake ? [row.id, nextAssignee] : [row.id],
+              )
               const item = await eventItem(client, row.id, { kind: wake ? 'resumed' : 'closed', reason: 'timeout', fromStatus: row.status, toStatus: status })
               if (!wake) await emitConversationEvent(client, { orgId: row.org_id, conversationId: row.id, kind: 'closed', reason: 'timeout', occurredAt: item.created_at })
               outcome = wake ? 'resumed' : 'closed'
@@ -70,6 +103,12 @@ export async function inboxTick(runtime: InboxRuntime) {
       console.warn('[inbox] Scheduled operation failed', { taskId: task.id, kind: task.kind })
     }
   }
-  if (rows.length) console.info('[inbox] Scheduler batch completed', result)
+  let releasedAssignees = 0
+  try {
+    releasedAssignees = await releaseInactiveInboxAssignees(runtime.pool)
+  } catch {
+    console.warn('[inbox] Failed to sweep inactive inbox assignees')
+  }
+  if (rows.length || releasedAssignees) console.info('[inbox] Scheduler batch completed', { ...result, releasedAssignees })
   return result
 }

@@ -28,8 +28,32 @@ export const handoffCustomerNotice = z.string().trim().min(1).max(1000)
 export const systemEventPart = z
   .object({
     type: z.literal('system_event'),
-    kind: z.enum(['handoff', 'takeover_requested', 'takeover', 'reopened', 'customer_resumed', 'priority_changed', 'snoozed', 'resumed', 'closed']),
-    reason: z.enum([...handoffReason.options, ...systemHandoffReasons, 'manual', 'timeout', 'customer_message']),
+    kind: z.enum([
+      'handoff',
+      'takeover_requested',
+      'takeover',
+      'reopened',
+      'customer_resumed',
+      'priority_changed',
+      'snoozed',
+      'resumed',
+      'closed',
+      'assigned',
+      'unassigned',
+    ]),
+    reason: z.enum([
+      ...handoffReason.options,
+      ...systemHandoffReasons,
+      'manual',
+      'timeout',
+      'customer_message',
+      'auto_reply',
+      'auto_takeover',
+      'auto_snooze',
+      'admin_takeover',
+      'member_removed',
+      'member_suspended',
+    ]),
     fromStatus: inboxStatus,
     toStatus: inboxStatus,
     runId: z.uuid().optional(),
@@ -40,6 +64,10 @@ export const systemEventPart = z
     dueAt: z.iso.datetime().optional(),
     fromPriority: z.enum(['normal', 'high']).optional(),
     toPriority: z.enum(['normal', 'high']).optional(),
+    fromAssigneeId: z.string().nullable().optional(),
+    toAssigneeId: z.string().nullable().optional(),
+    fromAssigneeName: z.string().nullable().optional(),
+    toAssigneeName: z.string().nullable().optional(),
   })
   .strict()
 export type SystemEventPart = z.infer<typeof systemEventPart>

@@ -235,6 +235,15 @@ export function buildAuthConfig(overrides: AuthConfigOverrides = {}): BetterAuth
       ...overrides.organizationExtras?.organizationHooks,
       afterRemoveMember: async (data) => {
         await cleanupMemberMcpAccess(data.member.id, data.user.id)
+        try {
+          const [{ withHelpPool }, { releaseMemberInboxAssignments }] = await Promise.all([
+            import('../lib/help-search/runtime'),
+            import('../lib/inbox/service'),
+          ])
+          await withHelpPool(undefined, pool => releaseMemberInboxAssignments(pool, data.organization.id, data.user.id))
+        } catch (error) {
+          logger.warn(`Failed to release inbox assignments for removed member ${data.user.id}: ${(error as Error)?.message ?? error}`)
+        }
         await overrides.organizationExtras?.organizationHooks?.afterRemoveMember?.(data)
       },
       afterDeleteOrganization: async (data, context) => {

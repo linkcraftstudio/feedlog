@@ -1,19 +1,40 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { agentError, transaction } from '../agent/runtime'
-import type { listInput, pageInput } from '../../../shared/inbox/schemas'
+import type { listInput, mentionsInput, pageInput } from '../../../shared/inbox/schemas'
 import { conversationResult, takeoverPendingSql, type InboxRuntime, type ConversationRow } from './service'
 
-export async function listConversations(runtime: InboxRuntime, orgId: string, input: z.infer<typeof listInput>) {
+export async function listConversations(
+  runtime: InboxRuntime,
+  orgId: string,
+  input: z.infer<typeof listInput>,
+  userId?: string,
+) {
+  const effectiveQueue = input.queue ?? 'all'
+  const effectiveSort = input.sort ?? (effectiveQueue === 'unassigned' ? 'waiting_asc' : 'activity_desc')
   const signature = createHash('sha256')
-    .update(JSON.stringify([input.status, input.priority, input.q, input.sort]))
+    .update(JSON.stringify([effectiveQueue, input.status, input.assignee, input.priority, input.q, effectiveSort]))
     .digest('hex')
+
   const values: unknown[] = [orgId]
   const bind = (value: unknown) => {
     values.push(value)
     return `$${values.length}`
   }
   const conditions = ['c.org_id=$1', 'c.last_seq>0']
+
+  if (effectiveQueue === 'mine') {
+    if (!userId) return { items: [], nextCursor: null }
+    conditions.push(`c.assignee_user_id=${bind(userId)}`)
+    conditions.push(`c.status IN ('open','pending','snoozed')`)
+  } else if (effectiveQueue === 'unassigned') {
+    conditions.push('c.assignee_user_id IS NULL')
+    conditions.push(`c.status IN ('open','pending')`)
+  } else if (input.assignee !== 'anyone') {
+    if (input.assignee === 'unassigned') conditions.push('c.assignee_user_id IS NULL')
+    else conditions.push(`c.assignee_user_id=${bind(input.assignee)}`)
+  }
+
   if (input.status !== 'all') conditions.push(`c.status=${bind(input.status)}`)
   if (input.priority !== 'all') conditions.push(`c.priority=${bind(input.priority === 'high' ? 1 : 0)}`)
   if (input.q) {
@@ -22,49 +43,146 @@ export async function listConversations(runtime: InboxRuntime, orgId: string, in
       `(u.name ILIKE ${pattern} OR (NOT coalesce(u.is_anonymous,false) AND u.email ILIKE ${pattern}) OR c.title ILIKE ${pattern} OR EXISTS(SELECT 1 FROM conversation_item i,LATERAL jsonb_array_elements(i.content->'parts') p WHERE i.conversation_id=c.id AND p->>'type'='text' AND p->>'text' ILIKE ${pattern}))`,
     )
   }
-  const desc = input.sort === 'newest'
-  if (input.cursor) {
-    let cursor
-    try {
-      cursor = z
-        .tuple([z.iso.datetime(), z.uuid(), z.literal(signature)])
-        .parse(JSON.parse(Buffer.from(input.cursor, 'base64url').toString()))
-    } catch {
-      agentError(422, 'invalid_cursor', 'Cursor does not match this query')
+
+  let orderBySql: string
+  let cursorSelectSql: string
+  const activityExpr = 'coalesce(c.staff_activity_at, c.last_message_at)'
+  const waitingExpr =
+    "CASE WHEN c.status = 'open' THEN coalesce(c.waiting_since, c.last_message_at) ELSE '9999-12-31T00:00:00Z'::timestamptz END"
+
+  if (effectiveSort === 'waiting_asc') {
+    orderBySql = `${waitingExpr} ASC, ${activityExpr} ASC, c.id ASC`
+    cursorSelectSql = `to_char(${waitingExpr} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_time, to_char(${activityExpr} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_secondary`
+    if (input.cursor) {
+      let cursor
+      try {
+        cursor = z
+          .tuple([z.string(), z.string(), z.uuid(), z.literal(signature)])
+          .parse(JSON.parse(Buffer.from(input.cursor, 'base64url').toString()))
+      } catch {
+        agentError(422, 'invalid_cursor', 'Cursor does not match this query')
+      }
+      conditions.push(
+        `(${waitingExpr}, ${activityExpr}, c.id) > (${bind(cursor[0])}::timestamptz, ${bind(cursor[1])}::timestamptz, ${bind(cursor[2])}::uuid)`,
+      )
     }
-    conditions.push(
-      `(c.last_message_at,c.id) ${desc ? '<' : '>'} (${bind(cursor[0])}::timestamptz,${bind(cursor[1])}::uuid)`,
-    )
+  } else if (effectiveSort === 'priority_desc') {
+    orderBySql = `c.priority DESC, ${activityExpr} DESC, c.id DESC`
+    cursorSelectSql = `to_char(${activityExpr} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_time, c.priority::text AS cursor_secondary`
+    if (input.cursor) {
+      let cursor
+      try {
+        cursor = z
+          .tuple([z.string(), z.string(), z.uuid(), z.literal(signature)])
+          .parse(JSON.parse(Buffer.from(input.cursor, 'base64url').toString()))
+      } catch {
+        agentError(422, 'invalid_cursor', 'Cursor does not match this query')
+      }
+      conditions.push(
+        `(c.priority, ${activityExpr}, c.id) < (${bind(Number(cursor[1]))}::smallint, ${bind(cursor[0])}::timestamptz, ${bind(cursor[2])}::uuid)`,
+      )
+    }
+  } else if (effectiveSort === 'started_desc') {
+    orderBySql = 'c.created_at DESC, c.id DESC'
+    cursorSelectSql = "to_char(c.created_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS cursor_time"
+    if (input.cursor) {
+      let cursor
+      try {
+        cursor = z
+          .tuple([z.iso.datetime(), z.uuid(), z.literal(signature)])
+          .parse(JSON.parse(Buffer.from(input.cursor, 'base64url').toString()))
+      } catch {
+        agentError(422, 'invalid_cursor', 'Cursor does not match this query')
+      }
+      conditions.push(`(c.created_at, c.id) < (${bind(cursor[0])}::timestamptz, ${bind(cursor[1])}::uuid)`)
+    }
+  } else {
+    const desc = effectiveSort !== 'oldest'
+    orderBySql = `${activityExpr} ${desc ? 'DESC' : 'ASC'}, c.id ${desc ? 'DESC' : 'ASC'}`
+    cursorSelectSql = `to_char(${activityExpr} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_time`
+    if (input.cursor) {
+      let cursor
+      try {
+        cursor = z
+          .tuple([z.iso.datetime(), z.uuid(), z.literal(signature)])
+          .parse(JSON.parse(Buffer.from(input.cursor, 'base64url').toString()))
+      } catch {
+        agentError(422, 'invalid_cursor', 'Cursor does not match this query')
+      }
+      conditions.push(
+        `(${activityExpr}, c.id) ${desc ? '<' : '>'} (${bind(cursor[0])}::timestamptz, ${bind(cursor[1])}::uuid)`,
+      )
+    }
   }
+
+  const unreadMentionSql = userId
+    ? `EXISTS(SELECT 1 FROM inbox_mention im WHERE im.org_id=c.org_id AND im.conversation_id=c.id AND im.mentioned_user_id=${bind(userId)} AND im.read_at IS NULL) AS has_unread_mention`
+    : 'false AS has_unread_mention'
+
   const { rows } = await runtime.pool.query<
-    ConversationRow & { cursor_time: string; customer_name: string | null; customer_image: string | null; customer_is_anonymous: boolean | null }
+    ConversationRow & {
+      cursor_time: string
+      cursor_secondary?: string
+      customer_name: string | null
+      customer_image: string | null
+      customer_is_anonymous: boolean | null
+    }
   >(
-    `SELECT c.*,${takeoverPendingSql} AS takeover_pending,to_char(c.last_message_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_time,u.name AS customer_name,u.image AS customer_image,u.is_anonymous AS customer_is_anonymous FROM conversation c LEFT JOIN "user" u ON u.id=c.user_id WHERE ${conditions.join(' AND ')} ORDER BY c.last_message_at ${desc ? 'DESC' : 'ASC'},c.id ${desc ? 'DESC' : 'ASC'} LIMIT ${bind(input.limit + 1)}`,
+    `SELECT c.*, ${takeoverPendingSql} AS takeover_pending, ${cursorSelectSql}, ${unreadMentionSql},
+       u.name AS customer_name, u.image AS customer_image, u.is_anonymous AS customer_is_anonymous,
+       a.name AS assignee_name, a.image AS assignee_image
+     FROM conversation c
+     LEFT JOIN "user" u ON u.id = c.user_id
+     LEFT JOIN "user" a ON a.id = c.assignee_user_id
+     WHERE ${conditions.join(' AND ')}
+     ORDER BY ${orderBySql}
+     LIMIT ${bind(input.limit + 1)}`,
     values,
   )
+
   const items = rows.slice(0, input.limit)
   const last = items.at(-1)
+  const nextCursorPayload =
+    rows.length > input.limit && last
+      ? effectiveSort === 'waiting_asc' || effectiveSort === 'priority_desc'
+        ? [last.cursor_time, last.cursor_secondary ?? '', last.id, signature]
+        : [last.cursor_time, last.id, signature]
+      : null
+
   return {
     items: items.map((row) => ({
       ...conversationResult(row),
-      customer: { id: row.user_id, name: row.customer_name, image: row.customer_image, isAnonymous: row.customer_is_anonymous ?? false },
+      customer: {
+        id: row.user_id,
+        name: row.customer_name,
+        image: row.customer_image,
+        isAnonymous: row.customer_is_anonymous ?? false,
+      },
     })),
-    nextCursor:
-      rows.length > input.limit && last
-        ? Buffer.from(JSON.stringify([last.cursor_time, last.id, signature])).toString('base64url')
-        : null,
+    nextCursor: nextCursorPayload ? Buffer.from(JSON.stringify(nextCursorPayload)).toString('base64url') : null,
   }
 }
-export async function readInbox(runtime: InboxRuntime, orgId: string, id: string, page: z.infer<typeof pageInput>) {
-  return transaction(
+
+export async function readInbox(
+  runtime: InboxRuntime,
+  orgId: string,
+  id: string,
+  page: z.infer<typeof pageInput>,
+  userId?: string,
+) {
+  const result = await transaction(
     runtime,
     async (client) => {
       const {
         rows: [row],
-      } = await client.query<ConversationRow>(`SELECT c.*,${takeoverPendingSql} AS takeover_pending FROM conversation c WHERE c.id=$1 AND c.org_id=$2 AND c.last_seq>0`, [
-        id,
-        orgId,
-      ])
+      } = await client.query<ConversationRow>(
+        `SELECT c.*, ${takeoverPendingSql} AS takeover_pending,
+           a.name AS assignee_name, a.image AS assignee_image
+         FROM conversation c
+         LEFT JOIN "user" a ON a.id = c.assignee_user_id
+         WHERE c.id=$1 AND c.org_id=$2 AND c.last_seq>0`,
+        [id, orgId],
+      )
       if (!row) agentError(404, 'conversation_not_found', 'Conversation not found')
       const {
         rows: [customer],
@@ -74,19 +192,32 @@ export async function readInbox(runtime: InboxRuntime, orgId: string, id: string
       )
       const ascending = page.afterSeq !== undefined
       const { rows } = await client.query(
-        `SELECT i.*,u.name AS author_name,u.image AS author_image,u.is_anonymous AS author_is_anonymous FROM conversation_item i LEFT JOIN "user" u ON u.id=i.author_user_id WHERE i.conversation_id=$1 AND ($2::bigint IS NULL OR i.seq${ascending ? '>' : '<'}$2) ORDER BY i.seq ${ascending ? 'ASC' : 'DESC'} LIMIT $3`,
+        `SELECT i.*,u.name AS author_name,u.image AS author_image,u.is_anonymous AS author_is_anonymous
+         FROM conversation_item i
+         LEFT JOIN "user" u ON u.id=i.author_user_id
+         WHERE i.conversation_id=$1 AND ($2::bigint IS NULL OR i.seq${ascending ? '>' : '<'}$2)
+         ORDER BY i.seq ${ascending ? 'ASC' : 'DESC'}
+         LIMIT $3`,
         [id, page.afterSeq ?? page.beforeSeq ?? null, page.limit + 1],
       )
       const items = rows.slice(0, page.limit)
       if (!ascending) items.reverse()
-      const { rows: emailTasks } = await client.query(`SELECT item_id,status,result,manual_retry,delivery_mode FROM scheduled_task
-        WHERE kind='inbox_email' AND ref_id=$1`, [id])
+      const { rows: emailTasks } = await client.query(
+        `SELECT item_id,status,result,manual_retry,delivery_mode FROM scheduled_task
+         WHERE kind='inbox_email' AND ref_id=$1`,
+        [id],
+      )
       return {
-        emails: Object.fromEntries(emailTasks.map(task => [task.item_id, {
-          deliveryMode: task.delivery_mode,
-          status: task.result ?? (task.status === 'cancelled' ? 'skipped' : 'pending'),
-          canRetry: task.status === 'done' && task.result === 'failed' && !task.manual_retry,
-        }])),
+        emails: Object.fromEntries(
+          emailTasks.map((task) => [
+            task.item_id,
+            {
+              deliveryMode: task.delivery_mode,
+              status: task.result ?? (task.status === 'cancelled' ? 'skipped' : 'pending'),
+              canRetry: task.status === 'done' && task.result === 'failed' && !task.manual_retry,
+            },
+          ]),
+        ),
         conversation: conversationResult(row),
         customer,
         items: items.map((item) => ({
@@ -94,7 +225,12 @@ export async function readInbox(runtime: InboxRuntime, orgId: string, id: string
           seq: Number(item.seq),
           authorType: item.author_type,
           author: item.author_user_id
-            ? { id: item.author_user_id, name: item.author_name, image: item.author_image, isAnonymous: item.author_is_anonymous ?? false }
+            ? {
+                id: item.author_user_id,
+                name: item.author_name,
+                image: item.author_image,
+                isAnonymous: item.author_is_anonymous ?? false,
+              }
             : null,
           content: item.content,
           context: item.context,
@@ -108,4 +244,187 @@ export async function readInbox(runtime: InboxRuntime, orgId: string, id: string
     },
     true,
   )
+
+  // Opening a conversation automatically marks unread mentions for this user as read.
+  if (userId) {
+    await runtime.pool.query(
+      `UPDATE inbox_mention
+       SET read_at = clock_timestamp()
+       WHERE org_id = $1 AND conversation_id = $2 AND mentioned_user_id = $3 AND read_at IS NULL`,
+      [orgId, id, userId],
+    )
+  }
+
+  return result
+}
+
+export async function listMentions(
+  runtime: InboxRuntime,
+  orgId: string,
+  userId: string,
+  input: z.infer<typeof mentionsInput>,
+) {
+  const signature = createHash('sha256').update(JSON.stringify([input.filter])).digest('hex')
+  const values: unknown[] = [orgId, userId]
+  const bind = (value: unknown) => {
+    values.push(value)
+    return `$${values.length}`
+  }
+
+  const innerConditions = ['m.org_id = $1', 'm.mentioned_user_id = $2']
+  if (input.filter === 'unread') innerConditions.push('m.read_at IS NULL')
+
+  let outerCursorSql = ''
+  if (input.cursor) {
+    let cursor
+    try {
+      cursor = z
+        .tuple([z.iso.datetime(), z.uuid(), z.literal(signature)])
+        .parse(JSON.parse(Buffer.from(input.cursor, 'base64url').toString()))
+    } catch {
+      agentError(422, 'invalid_cursor', 'Cursor does not match this query')
+    }
+    outerCursorSql = `WHERE (latest.created_at, latest.mention_id) < (${bind(cursor[0])}::timestamptz, ${bind(cursor[1])}::uuid)`
+  }
+
+  const { rows } = await runtime.pool.query<{
+    mention_id: string
+    item_id: string
+    item_seq: string | number
+    read_at: Date | null
+    created_at: Date
+    cursor_time: string
+    content: { parts?: { type?: string; text?: string }[] }
+    author_id: string
+    author_name: string | null
+    author_image: string | null
+    conversation_id: string
+    conversation_title: string | null
+    conversation_status: ConversationRow['status']
+    conversation_priority: number
+    assignee_user_id: string | null
+    assignee_name: string | null
+    assignee_image: string | null
+    customer_id: string
+    customer_name: string | null
+    customer_image: string | null
+    customer_is_anonymous: boolean | null
+  }>(
+    `SELECT * FROM (
+       SELECT DISTINCT ON (m.conversation_id)
+         m.id AS mention_id,
+         m.item_id,
+         i.seq AS item_seq,
+         m.read_at,
+         m.created_at,
+         to_char(m.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_time,
+         i.content,
+         m.author_user_id AS author_id,
+         au.name AS author_name,
+         au.image AS author_image,
+         c.id AS conversation_id,
+         c.title AS conversation_title,
+         c.status AS conversation_status,
+         c.priority AS conversation_priority,
+         c.assignee_user_id,
+         asg.name AS assignee_name,
+         asg.image AS assignee_image,
+         c.user_id AS customer_id,
+         cu.name AS customer_name,
+         cu.image AS customer_image,
+         cu.is_anonymous AS customer_is_anonymous
+       FROM inbox_mention m
+       JOIN conversation_item i ON i.id = m.item_id
+       JOIN conversation c ON c.id = m.conversation_id AND c.org_id = m.org_id
+       LEFT JOIN "user" au ON au.id = m.author_user_id
+       LEFT JOIN "user" asg ON asg.id = c.assignee_user_id
+       LEFT JOIN "user" cu ON cu.id = c.user_id
+       WHERE ${innerConditions.join(' AND ')}
+       ORDER BY m.conversation_id, m.created_at DESC, m.id DESC
+     ) latest
+     ${outerCursorSql}
+     ORDER BY latest.created_at DESC, latest.mention_id DESC
+     LIMIT ${bind(input.limit + 1)}`,
+    values,
+  )
+
+  const items = rows.slice(0, input.limit)
+  const last = items.at(-1)
+
+  return {
+    items: items.map((row) => ({
+      mentionId: row.mention_id,
+      itemId: row.item_id,
+      itemSeq: Number(row.item_seq),
+      readAt: row.read_at,
+      createdAt: row.created_at,
+      noteText: row.content?.parts?.find((part) => part.type === 'text')?.text ?? '',
+      author: {
+        id: row.author_id,
+        name: row.author_name,
+        image: row.author_image,
+      },
+      conversation: {
+        id: row.conversation_id,
+        title: row.conversation_title,
+        status: row.conversation_status,
+        priority: row.conversation_priority ? ('high' as const) : ('normal' as const),
+        assignee: row.assignee_user_id
+          ? { id: row.assignee_user_id, name: row.assignee_name, image: row.assignee_image }
+          : null,
+      },
+      customer: {
+        id: row.customer_id,
+        name: row.customer_name,
+        image: row.customer_image,
+        isAnonymous: row.customer_is_anonymous ?? false,
+      },
+    })),
+    nextCursor:
+      rows.length > input.limit && last
+        ? Buffer.from(JSON.stringify([last.cursor_time, last.mention_id, signature])).toString('base64url')
+        : null,
+  }
+}
+
+export async function listInboxMembers(runtime: InboxRuntime, orgId: string) {
+  const { rows } = await runtime.pool.query<{
+    id: string
+    name: string | null
+    image: string | null
+    role: string
+  }>(
+    `SELECT u.id, u.name, u.image, m.role
+     FROM member m
+     JOIN "user" u ON u.id = m.user_id
+     WHERE m.organization_id = $1
+       AND m.suspended_at IS NULL
+       AND coalesce(u.is_anonymous, false) = false
+       AND coalesce(u.banned, false) = false
+       AND string_to_array(m.role, ',') && ARRAY['owner', 'manager', 'contributor']
+     ORDER BY
+       CASE
+         WHEN 'owner' = ANY(string_to_array(m.role, ',')) THEN 0
+         WHEN 'manager' = ANY(string_to_array(m.role, ',')) THEN 1
+         ELSE 2
+       END,
+       lower(coalesce(u.name, u.email, u.id)) ASC`,
+    [orgId],
+  )
+  return {
+    items: rows.map((row) => {
+      const roles = row.role.split(',').map((part) => part.trim())
+      const normalized = roles.includes('owner')
+        ? ('owner' as const)
+        : roles.includes('manager')
+          ? ('manager' as const)
+          : ('contributor' as const)
+      return {
+        id: row.id,
+        name: row.name,
+        image: row.image,
+        role: normalized,
+      }
+    }),
+  }
 }

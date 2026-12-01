@@ -1,15 +1,33 @@
 <script setup lang="ts">
-import type { InboxCustomer, InboxConversation } from '#layers/feedlog/shared/inbox/types'
-defineProps<{
+import type { InboxCustomer, InboxConversation, InboxMember } from '#layers/feedlog/shared/inbox/types'
+import InboxAssigneeMenu from '#layers/feedlog/app/components/inbox/AssigneeMenu.vue'
+
+const props = defineProps<{
   customer: InboxCustomer
   conversation: InboxConversation
+  members: InboxMember[]
+  currentUserId: string
+  canReassign: boolean
+  canManage: boolean
   feedbacks: { id: string; slug: string; title: string; status: string }[]
   busy: boolean
   hasMore: boolean
 }>()
-const emit = defineEmits<{ priority: [value: string]; feedback: [slug: string]; more: [] }>()
+
+const emit = defineEmits<{
+  assign: [targetUserId: string | null]
+  takeover: []
+  resume: []
+  mention: [memberId: string | null]
+  handoff: []
+  priority: [value: string]
+  feedback: [slug: string]
+  more: []
+}>()
+
 const { t } = useI18n()
 const { authorName } = useAuthorDisplay()
+const priorityDisabled = computed(() => props.busy || !props.canManage || props.conversation.status === 'closed')
 </script>
 
 <template>
@@ -28,13 +46,35 @@ const { authorName } = useAuthorDisplay()
     </section>
     <section class="space-y-3 py-5">
       <h3 class="text-xs font-semibold">{{ t('inbox.properties') }}</h3>
-      <div class="flex items-center justify-between gap-3">
-        <span class="flex items-center gap-2 text-xs text-muted-foreground"><Icon name="lucide:flag" size="14" />{{ t('inbox.priority') }}</span>
+      <div class="grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-3 gap-y-3">
+        <span class="flex items-center gap-2 whitespace-nowrap text-xs text-muted-foreground">
+          <Icon name="lucide:user-round" size="14" class="shrink-0" />{{ t('inbox.assignee') }}
+        </span>
+        <InboxAssigneeMenu
+          :conversation="conversation"
+          :members="members"
+          :current-user-id="currentUserId"
+          :can-reassign="canReassign"
+          :busy="busy"
+          @assign="emit('assign', $event)"
+          @takeover="emit('takeover')"
+          @resume="emit('resume')"
+          @mention="emit('mention', $event)"
+          @handoff="emit('handoff')"
+        />
+        <span class="flex items-center gap-2 whitespace-nowrap text-xs text-muted-foreground">
+          <Icon name="lucide:flag" size="14" class="shrink-0" />{{ t('inbox.priority') }}
+        </span>
         <DropdownMenu>
           <DropdownMenuTrigger as-child>
-            <button type="button" class="grid h-8 w-[100px] shrink-0 grid-cols-[1fr_auto] cursor-pointer items-center gap-2 rounded-lg border border-border bg-card px-3 text-left text-xs font-bold text-primary transition-colors hover:bg-background/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50" :disabled="busy" :aria-label="t('inbox.priority')">
-              <span class="whitespace-nowrap">{{ t(`inbox.${conversation.priority}`) }}</span>
-              <Icon name="lucide:chevron-down" size="14" />
+            <button
+              type="button"
+              class="grid h-8 w-full min-w-0 grid-cols-[1fr_auto] cursor-pointer items-center gap-2 rounded-lg border border-border bg-card px-2.5 text-left text-xs font-bold text-primary transition-colors hover:bg-background/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+              :disabled="priorityDisabled"
+              :aria-label="t('inbox.priority')"
+            >
+              <span class="truncate">{{ t(`inbox.${conversation.priority}`) }}</span>
+              <Icon name="lucide:chevron-down" size="14" class="shrink-0" />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" class="w-(--reka-dropdown-menu-trigger-width) min-w-0">
@@ -48,9 +88,11 @@ const { authorName } = useAuthorDisplay()
       <h3 class="text-xs font-semibold">{{ t('inbox.feedback') }}</h3>
       <p v-if="!feedbacks.length" class="text-xs text-muted-foreground">{{ t('inbox.noFeedback') }}</p>
       <button
-        v-for="post in feedbacks" :key="post.id"
+        v-for="post in feedbacks"
+        :key="post.id"
         class="group block w-full space-y-3 rounded-lg border border-border bg-card p-3 text-left transition-colors hover:border-primary/60 hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-        :aria-label="post.title" @click="emit('feedback', post.slug)"
+        :aria-label="post.title"
+        @click="emit('feedback', post.slug)"
       >
         <span class="flex items-start gap-2">
           <span class="min-w-0 flex-1 break-words text-xs font-semibold leading-relaxed">{{ post.title }}</span>
