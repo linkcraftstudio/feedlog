@@ -10,7 +10,6 @@ import {
   validateExternalAuthUrl,
 } from '../shared/utils/external-auth.ts'
 import { isAuthConfigUnavailable, isEmailAuthEnabled } from '../app/composables/useAuthConfig.ts'
-import { handleAuthResultError } from '../app/utils/auth-result.ts'
 import { dashboardLoginRedirect, resolveDashboardReturn } from '../shared/auth/dashboard.ts'
 
 describe('external authentication redirects', () => {
@@ -150,14 +149,6 @@ describe('external authentication redirects', () => {
     assert.equal(resolveDashboardReturn('https://evil.example/dashboard'), '/dashboard')
     assert.equal(resolveDashboardReturn('/roadmap'), '/dashboard')
     assert.equal(resolveDashboardReturn(['/dashboard']), '/dashboard')
-  })
-
-  it('stops invitation acceptance when Better Auth returns an error object', () => {
-    const seen: unknown[] = []
-    const localAuthError = { data: { code: 'LOCAL_AUTH_REQUIRED' } }
-    assert.equal(handleAuthResultError({ error: localAuthError }, error => seen.push(error)), true)
-    assert.deepEqual(seen, [localAuthError])
-    assert.equal(handleAuthResultError({ data: { invitation: 'accepted' }, error: null }, error => seen.push(error)), false)
   })
 
   it('stores portal auth per organization while preserving unrelated metadata', () => {

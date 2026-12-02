@@ -17,13 +17,21 @@ function event(path: string, orgId = 'one') {
   return { path, headers: new Headers(), context: { orgId, orgSlug: orgId } } as never
 }
 
-test('an existing owner matched by email receives no staff role through portal SSO', () => {
-  assert.equal(getOrgMemberRole(portalSession() as never, 'one'), null)
-  assert.equal(getOrgMemberRole({
+test('an existing owner matched by email receives no staff role through portal SSO', async (t) => {
+  const limit = t.mock.fn(async () => [{ suspendedAt: null as Date | null }])
+  Object.assign(globalThis, {
+    useDB: () => ({ select: () => ({ from: () => ({ where: () => ({ limit }) }) }) }),
+  })
+  assert.equal(await getOrgMemberRole(portalSession() as never, 'one'), null)
+  assert.equal(limit.mock.callCount(), 0)
+  const localSession = {
     session: { id: 'local', ssoOrgId: null },
     user: { id: 'user', isAnonymous: false },
     orgList: [{ orgId: 'one', role: 'manager' }],
-  } as never, 'one'), 'manager')
+  } as never
+  assert.equal(await getOrgMemberRole(localSession, 'one'), 'manager')
+  limit.mock.mockImplementation(async () => [{ suspendedAt: new Date() }])
+  assert.equal(await getOrgMemberRole(localSession, 'one'), null)
 })
 
 test('an existing owner matched by email cannot pass any staff API authorization helper', async () => {

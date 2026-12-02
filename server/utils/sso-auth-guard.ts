@@ -5,8 +5,8 @@ import type { H3Event } from 'h3'
 // so the host-binding collar in getUserSession never sees them. This guards them
 // for sessions nobody verified: portal SSO and guest.
 //
-// Unrecognised endpoints are refused, not allowed: better-auth adds routes in
-// minor bumps, and a new one must not become reachable on its own.
+// Refuse the organization, admin, and OAuth-provider namespaces as a whole so
+// new endpoints in those namespaces inherit the same restriction.
 
 const GLOBAL_IDENTITY_ENDPOINTS = new Set([
   'set-password',
@@ -26,11 +26,24 @@ function localAuthRequired(): Error {
   })
 }
 
+// Encoded, dot, or empty segments can desync this guard from Better Auth's router.
+const AUTH_PATH_TRICKERY = /%|(^|\/)\.\.?(\/|$)|\/\//
+
 // Returns true when the caller must answer as if nobody were signed in.
-export async function guardSsoAuthRequest(event: H3Event, _request: Request): Promise<boolean> {
-  const path = event.path
-  if (!path.startsWith('/api/auth/')) return false
-  const rest = path.slice('/api/auth/'.length)
+export async function guardSsoAuthRequest(event: H3Event, request: Request): Promise<boolean> {
+  // event.path keeps dot-segments the URL parser strips; pathname keeps the
+  // encoding it leaves. Route on pathname (as better-auth does) and reject
+  // either form's trickery, so neither can hide a guarded endpoint.
+  const pathname = new URL(request.url).pathname
+  if (!pathname.startsWith('/api/auth/')) return false
+
+  const rawPath = (event.path.split('?')[0] ?? '').slice('/api/auth'.length)
+  const normPath = pathname.slice('/api/auth'.length)
+  if (AUTH_PATH_TRICKERY.test(rawPath) || AUTH_PATH_TRICKERY.test(normPath)) {
+    throw createError({ statusCode: 400, message: 'Malformed auth request path' })
+  }
+
+  const rest = pathname.slice('/api/auth/'.length)
 
   const isOrganization = rest.startsWith('organization/')
   const isAdmin = rest.startsWith('admin/')

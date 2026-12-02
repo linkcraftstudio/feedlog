@@ -11,7 +11,7 @@ Hyperdrive for accelerated Postgres connections.
   internet. Recommended providers: [Neon](https://neon.tech),
   [Supabase](https://supabase.com), [AWS RDS](https://aws.amazon.com/rds/), any
   host you can connect to via TLS.
-- **Node.js 22+ and pnpm 10+** on your local machine for manual setup
+- **Node.js 24+ and pnpm 10+** on your local machine for manual setup
 - **wrangler CLI** for manual setup: `pnpm dlx wrangler --version`
   (installed on demand)
 
@@ -175,8 +175,8 @@ pnpm install                   # refresh dependencies
 pnpm build:cf && pnpm deploy:cf
 ```
 
-If the release includes new migrations, sign in as admin on the deployed
-site and visit `/setup` — the page runs the pending upgrade and redirects
+If the release includes new migrations, sign in with an email listed in
+`SYSTEM_ADMIN_EMAILS` on the deployed site and visit `/setup` — the page runs the pending upgrade and redirects
 back. Anonymous upgrades are refused (that would let any visitor trigger
 a schema change).
 

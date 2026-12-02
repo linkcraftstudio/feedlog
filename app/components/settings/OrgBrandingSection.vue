@@ -116,7 +116,9 @@ async function save() {
       primaryColor: normalizeBrandHex(form.primaryColor),
       defaultTheme: portalThemeSchema.parse(form.defaultTheme),
     })
-    await authClient.organization.update({
+    // The client resolves with `error` instead of throwing. Treating a refusal as saved would reload the org
+    // and reset the form, losing the edits the user is still looking at.
+    const { error: refused } = await authClient.organization.update({
       organizationId: props.org.id,
       data: {
         // better-auth's update rejects a null logo (expects string); send ''
@@ -125,6 +127,11 @@ async function save() {
         metadata,
       },
     })
+    if (refused) {
+      // Coded refusals (e.g. an upgrade prompt) are already explained by the global handler.
+      if (!refused.code) error.value = t('settings.branding.saveFailed')
+      return
+    }
     emit('saved')
   } catch {
     error.value = t('settings.branding.saveFailed')
@@ -135,13 +142,13 @@ async function save() {
 </script>
 
 <template>
-  <section class="rounded-xl border border-border bg-card overflow-hidden">
-    <div class="px-6 py-5 border-b border-border">
+  <section class="dashboard-panel overflow-hidden">
+    <div class="dashboard-panel-header border-b border-border">
       <h3 class="font-heading font-bold text-sm">{{ $t('settings.branding.title') }}</h3>
       <p class="text-xs text-muted-foreground mt-0.5">{{ $t('settings.branding.subtitle') }}</p>
     </div>
 
-    <div class="px-6 py-6">
+    <div class="dashboard-panel-body">
       <!-- split: controls take a compact fixed left column; the preview gets the
            remaining width (it scales to its container, so a wider column = a
            larger, more faithful preview). stacked falls back to a single column. -->
@@ -262,7 +269,7 @@ async function save() {
       </div>
     </div>
 
-    <div class="px-6 py-3 border-t border-border bg-muted/30 flex items-center justify-end gap-3">
+    <div class="dashboard-panel-footer border-t border-border bg-muted/30 flex items-center justify-end gap-3">
       <p v-if="error" class="text-xs text-red-600 flex items-center gap-1.5 min-w-0 truncate mr-auto">
         <Icon name="lucide:alert-circle" size="13" class="shrink-0" />
         {{ error }}

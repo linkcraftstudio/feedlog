@@ -1,10 +1,7 @@
 // `auth` auto-imported from server/utils/better-auth.ts.
 
 export default defineEventHandler(async (event) => {
-  const session = await auth.api.getSession({ headers: getHeaders(event) })
-  if (!session) {
-    throw createError({ statusCode: 401, message: 'Unauthorized' })
-  }
+  const session = await requireLocalSession(event)
 
   const body = await readBody<{ newPassword: string }>(event)
   if (!body?.newPassword) {
@@ -31,10 +28,12 @@ export default defineEventHandler(async (event) => {
   })
 
   // Notify user that a password was added (security measure)
+  const brandName = await emailBrandName()
   await sendEmail({
+    fromName: brandName,
     to: session.user.email,
-    subject: 'Password added to your FeedLog account',
-    html: renderPasswordSetEmail({ name: session.user.name }),
+    subject: `Password added to your ${brandName ?? 'FeedLog'} account`,
+    html: renderPasswordSetEmail({ name: session.user.name, brandName }),
   })
 
   return result

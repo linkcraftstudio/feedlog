@@ -20,7 +20,7 @@ const logger = consola.withTag('auth')
 
 const env = process.env
 
-const systemAdminEmails = env.SYSTEM_ADMIN_EMAILS?.split(',').map(s => s.trim()).filter(Boolean) ?? []
+export const systemAdminEmails = env.SYSTEM_ADMIN_EMAILS?.split(',').map(s => s.trim()).filter(Boolean) ?? []
 
 const hasGoogle = !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET)
 const hasGithub = !!(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET)
@@ -71,10 +71,12 @@ const emailAndPassword = emailLoginEnabled
     password: { hash: hashPassword, verify: verifyPassword },
     ...(hasEmailProvider && {
       sendResetPassword: async ({ user, url }: { user: { email: string; name: string }; url: string }) => {
+        const brandName = await emailBrandName()
         await sendEmail({
+          fromName: brandName,
           to: user.email,
-          subject: 'Reset your FeedLog password',
-          html: renderResetPasswordEmail({ url, name: user.name }),
+          subject: `Reset your ${brandName ?? 'FeedLog'} password`,
+          html: renderResetPasswordEmail({ url, name: user.name, brandName }),
         })
       },
     }),
@@ -87,10 +89,12 @@ const emailVerification = hasEmailProvider
     autoSignInAfterVerification: true,
     expiresIn: 3600,
     sendVerificationEmail: async ({ user, url }: { user: { email: string; name: string }; url: string }) => {
+      const brandName = await emailBrandName()
       await sendEmail({
+        fromName: brandName,
         to: user.email,
-        subject: 'Confirm your email to start using FeedLog',
-        html: renderVerificationEmail({ url, name: user.name }),
+        subject: `Confirm your email to start using ${brandName ?? 'FeedLog'}`,
+        html: renderVerificationEmail({ url, name: user.name, brandName }),
       })
     },
   }
@@ -108,11 +112,17 @@ async function loadOrgList(userId: string) {
       name: orgTable.name,
       logo: orgTable.logo,
       role: member.role,
+      suspendedAt: member.suspendedAt,
+      suspendedReason: member.suspendedReason,
     })
     .from(member)
     .innerJoin(orgTable, eq(member.organizationId, orgTable.id))
     .where(eq(member.userId, userId))
-  return rows
+  return rows.map(({ suspendedAt, suspendedReason, ...row }) => ({
+    ...row,
+    suspended: suspendedAt !== null,
+    suspendedReason: suspendedAt !== null ? suspendedReason : null,
+  }))
 }
 
 // Bootstrap hook: any email listed in SYSTEM_ADMIN_EMAILS is auto-enrolled
@@ -176,10 +186,12 @@ export function buildAuthConfig(overrides: AuthConfigOverrides = {}): BetterAuth
     if (!hasEmailProvider) return
     const baseUrl = env.BETTER_AUTH_URL || 'http://localhost:3000'
     const url = `${baseUrl}/invite?id=${data.id}`
+    const brandName = await emailBrandName()
     await sendEmail({
+      fromName: brandName,
       to: data.email,
-      subject: `You're invited to join ${data.organization.name} on FeedLog`,
-      html: renderInvitationEmail({ url, orgName: data.organization.name }),
+      subject: invitationSubject(data.organization.name, brandName),
+      html: renderInvitationEmail({ url, orgName: data.organization.name, brandName }),
     })
   }
   const rawSendInvite: SendInvite = overrides.organizationExtras?.sendInvitationEmail ?? layerDefaultSendInvite
@@ -197,6 +209,18 @@ export function buildAuthConfig(overrides: AuthConfigOverrides = {}): BetterAuth
     creatorRole: 'owner' as const,
     invitationExpiresIn: 7 * 24 * 60 * 60,
     ...overrides.organizationExtras,
+    schema: {
+      ...overrides.organizationExtras?.schema,
+      member: {
+        ...overrides.organizationExtras?.schema?.member,
+        // Listed so listMembers returns it; only server code changes it.
+        additionalFields: {
+          ...overrides.organizationExtras?.schema?.member?.additionalFields,
+          suspendedAt: { type: 'date', required: false, input: false },
+          suspendedReason: { type: 'string', required: false, input: false },
+        },
+      },
+    },
     // After the spread so our best-effort wrapper wins over an override's own
     // sender (it already delegates to that override via rawSendInvite).
     sendInvitationEmail,
@@ -207,6 +231,10 @@ export function buildAuthConfig(overrides: AuthConfigOverrides = {}): BetterAuth
         await overrides.organizationExtras?.organizationHooks?.afterRemoveMember?.(data)
       },
       afterDeleteOrganization: async (data, context) => {
+        const [{ withHelpPool }, { removeWebSourceOrganization }] = await Promise.all([
+          import('../lib/help-search/runtime'), import('../services/web-source'),
+        ])
+        await withHelpPool(undefined, pool => removeWebSourceOrganization(pool, data.organization.id))
         await cleanupOrganizationMcpAccess(data.organization.id, data.user.id)
         await overrides.organizationExtras?.organizationHooks?.afterDeleteOrganization?.(data, context)
       },
