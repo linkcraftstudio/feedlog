@@ -4,156 +4,262 @@ import { handoffNotice as customerNoticeKind, isSystemHandoffReason, type System
 import type { Content } from '#layers/feedlog/shared/agent/content'
 import InboxStatusBadge from '#layers/feedlog/app/components/inbox/StatusBadge.vue'
 import InboxCustomerDetails from '#layers/feedlog/app/components/inbox/CustomerDetails.vue'
-import { INBOX_STATUS_FILTERS, inboxStatusFilter, useInboxStatusCookie, type InboxStatusFilter } from '#layers/feedlog/app/composables/useInboxStatus'
+import InboxQueueNav from '#layers/feedlog/app/components/inbox/QueueNav.vue'
+import InboxRowMenu from '#layers/feedlog/app/components/inbox/RowMenu.vue'
+import InboxComposer from '#layers/feedlog/app/components/inbox/Composer.vue'
+import { INBOX_STATUS_FILTERS, inboxStatusFilter, type InboxStatusFilter } from '#layers/feedlog/app/composables/useInboxStatus'
 import type {
+  InboxBatchResult,
   InboxConversation,
   InboxCustomer,
   InboxDetail,
   InboxCommandResult,
+  InboxMember,
+  InboxMentionItem,
+  InboxNoteResult,
+  InboxQueue,
+  InboxSort,
   EmailResult,
 } from '#layers/feedlog/shared/inbox/types'
 
 definePageMeta({ layout: 'dashboard', middleware: 'admin' })
 const { t, te, locale } = useI18n()
 const { data: session } = useAuthSession()
+const org = useOrgContext()
 const { confirm } = useConfirmDialog()
 const { authorName } = useAuthorDisplay()
 const time = useConversationTime()
-const searchOpen = ref(false)
-const timeline = ref<HTMLElement | null>(null)
-const fileInput = ref<HTMLInputElement | null>(null)
-const replyInput = ref<HTMLTextAreaElement | null>(null)
-const draftImages = reactive<Record<string, { key: string }[]>>({})
-const uploadCounts = reactive<Record<string, number>>({})
-const images = computed(() => selected.value ? draftImages[selected.value] || [] : [])
-const uploading = computed(() => !!selected.value && !!uploadCounts[selected.value])
-const sendable = computed(() => !!draft.value.trim() || images.value.length > 0)
-const statusOptions = INBOX_STATUS_FILTERS
-const snoozeChoices = ['hour', 'threeHours', 'tomorrow', 'monday', 'week', 'month']
-const emailSending = reactive<Record<string, boolean>>({})
 const route = useRoute()
 const router = useRouter()
 const localePath = useLocalePath()
+
 const { canAccessInbox } = usePermission(
   computed(() => undefined),
   'post',
 )
-const { refresh: refreshBadge, isUnread, markRead } = useInboxBadge()
-const feedbackSlug = ref<string | null>(null)
-const feedbackOpen = ref(false)
-function openFeedback(slug: string) {
-  feedbackSlug.value = slug
-  feedbackOpen.value = true
-}
-// Cited articles open on the public Help Center, outside the dashboard.
-function openArticle(slug: string) {
-  window.open(localePath(`/help/${encodeURIComponent(slug)}`), '_blank', 'noopener,noreferrer')
-}
-const rows = ref<(InboxConversation & { customer: InboxCustomer })[]>([])
-const nextCursor = ref<string | null>(null)
-// A link's `?status=` decides this visit only and is not remembered; otherwise
-// the status the user last picked (preset to "all" during onboarding), then "open".
-const rememberedStatus = useInboxStatusCookie()
-const queryStatus = () => inboxStatusFilter(route.query.status)
-const filters = reactive({ q: '', status: queryStatus() ?? inboxStatusFilter(rememberedStatus.value) ?? 'open', priority: 'all', sort: 'newest' })
-// The user's own pick is remembered, and a `?status=` still in the address is
-// dropped so a reload does not bring the link's view back.
-function pickStatus(status: InboxStatusFilter) {
-  filters.status = status
-  rememberedStatus.value = status
-  if (route.query.status !== undefined) {
-    const { status: _status, ...query } = route.query
-    void router.replace({ query })
+const {
+  mineOpenCount,
+  unassignedOpenCount,
+  unreadMentionCount,
+  hasUnreadMention,
+  refresh: refreshBadge,
+  isUnread,
+  markRead,
+  markMentionReadLocal,
+} = useInboxBadge()
+
+const currentUserId = computed(() => session.value?.user.id ?? '')
+const canReassign = computed(() => {
+  const role = org.value.role ?? ''
+  return role
+    .split(',')
+    .map((part) => part.trim())
+    .some((part) => part === 'owner' || part === 'manager')
+})
+
+const members = ref<InboxMember[]>([])
+async function loadMembers() {
+  if (!canAccessInbox.value) return
+  try {
+    const data = await useApiFetch<{ items: InboxMember[] }>('/api/admin/inbox/members')
+    members.value = data.items
+  } catch {
+    /* Keep existing cached member list. */
   }
 }
-const hasFilters = computed(() => !!filters.q.trim() || filters.status !== 'all' || filters.priority !== 'all')
-const selected = ref<string | null>(null)
-const detail = ref<InboxDetail | null>(null)
-function showSystemNotice(part: Content['parts'][number]) {
-  // Paused handoffs have no customer notice but staff need to see why the AI stopped.
-  return part.type === 'system_event' && ((part.kind === 'handoff' && part.reason !== 'ai_error')
-    || (part.reason === 'manual' && ['takeover', 'snoozed', 'closed'].includes(part.kind)))
+
+const searchOpen = ref(false)
+const timeline = ref<HTMLElement | null>(null)
+const composerRef = ref<InstanceType<typeof InboxComposer> | null>(null)
+const rowMenus = new Map<string, InstanceType<typeof InboxRowMenu>>()
+function setRowMenuRef(id: string, el: unknown) {
+  if (el) rowMenus.set(id, el as InstanceType<typeof InboxRowMenu>)
+  else rowMenus.delete(id)
 }
-function handoffNotice(part: SystemEventPart) {
-  // A deployment explains its own pause codes in its locale; unknown codes fall back to the generic text.
-  if (part.reason === 'ai_paused' && part.detail && te(`inbox.handoffNotices.${part.detail}`)) return t(`inbox.handoffNotices.${part.detail}`)
-  const builtin = part.rule?.id
-  const key = part.reason === 'support_rule' && builtin && ['builtin-billing', 'builtin-account-access', 'builtin-privacy-legal'].includes(builtin)
-    ? builtin : part.reason
-  return t(`inbox.handoffNotices.${key}`)
-}
-function customerConfirmation(content: Content) {
-  const part = content.parts.find(part => part.type === 'system_event' && part.kind === 'handoff')
-  if (part?.type !== 'system_event') return ''
-  return part.customerNotice ?? t(`widget.conversationNotices.${customerNoticeKind(part.reason, part.rule?.id)}`)
-}
-const visibleItems = computed(() => (detail.value?.items ?? []).filter(item =>
-  item.authorType !== 'system' || item.content.parts.some(showSystemNotice),
-))
-const drafts = reactive<Record<string, string>>({})
-const deliveryModes = reactive<Record<string, 'auto' | 'immediate'>>({})
-const deliveryMode = computed({
-  get: () => selected.value ? deliveryModes[selected.value] ?? 'auto' : 'auto',
-  set: (value: 'auto' | 'immediate') => { if (selected.value) deliveryModes[selected.value] = value },
+
+const snoozeChoices = ['hour', 'threeHours', 'tomorrow', 'monday', 'week', 'month'] as const
+const sortOptions: InboxSort[] = ['activity_desc', 'waiting_asc', 'started_desc', 'priority_desc']
+
+// Queue, status, assignee, and sort state
+const initialHasConversation = typeof route.query.conversationId === 'string' && !!route.query.conversationId
+const initialQueryStatus = inboxStatusFilter(route.query.status)
+const queue = ref<InboxQueue>(initialHasConversation || initialQueryStatus ? 'all' : 'mine')
+const isMentions = computed(() => queue.value === 'mentions')
+
+const filters = reactive<{
+  q: string
+  status: InboxStatusFilter
+  assignee: 'anyone' | 'unassigned' | string
+  priority: 'all' | 'normal' | 'high'
+}>({
+  q: '',
+  status: initialHasConversation ? 'all' : (initialQueryStatus ?? 'open'),
+  assignee: 'anyone',
+  priority: 'all',
 })
-const draft = computed({
-  get: () => (selected.value ? drafts[selected.value] || '' : ''),
+
+const sortChoice = reactive<Partial<Record<InboxQueue, InboxSort>>>({})
+const activeSort = computed<InboxSort>({
+  get: () => sortChoice[queue.value] ?? (queue.value === 'unassigned' ? 'waiting_asc' : 'activity_desc'),
   set: (value) => {
-    if (selected.value) drafts[selected.value] = value
+    sortChoice[queue.value] = value
   },
 })
+
+const mentionFilter = ref<'all' | 'unread'>('all')
+
+const queueStatusOptions = computed<InboxStatusFilter[]>(() => {
+  if (queue.value === 'mine') return ['all', 'open', 'pending', 'snoozed']
+  if (queue.value === 'unassigned') return ['open', 'pending']
+  return [...INBOX_STATUS_FILTERS]
+})
+
+const statusLabel = (value: InboxStatusFilter) =>
+  value === 'all' ? (queue.value === 'mine' ? t('inbox.allActive') : t('inbox.all')) : t(`inbox.statuses.${value}`)
+
+const assigneeFilterLabel = computed(() => {
+  if (filters.assignee === 'anyone') return t('inbox.anyAssignee')
+  if (filters.assignee === 'unassigned') return t('inbox.unassigned')
+  if (filters.assignee === currentUserId.value) return t('inbox.you')
+  return members.value.find((m) => m.id === filters.assignee)?.name || t('inbox.anyAssignee')
+})
+
+const hasFilters = computed(
+  () => !!filters.q.trim() || filters.priority !== 'all' || (queue.value === 'all' && (filters.status !== 'all' || filters.assignee !== 'anyone')),
+)
+
+const rows = ref<(InboxConversation & { customer: InboxCustomer })[]>([])
+const nextCursor = ref<string | null>(null)
+const mentionRows = ref<InboxMentionItem[]>([])
+const mentionNextCursor = ref<string | null>(null)
+
+// Multi-select bulk actions (Intercom A+B pattern)
+const checkedIds = reactive(new Set<string>())
+const selectedRows = computed(() => rows.value.filter((row) => checkedIds.has(row.id)))
+const selecting = computed(() => !isMentions.value && selectedRows.value.length > 0)
+const allChecked = computed(() => rows.value.length > 0 && rows.value.every((row) => checkedIds.has(row.id)))
+const bulkBusy = ref(false)
+
+function toggleCheck(id: string) {
+  if (checkedIds.has(id)) checkedIds.delete(id)
+  else checkedIds.add(id)
+}
+function toggleCheckAll() {
+  if (allChecked.value) checkedIds.clear()
+  else rows.value.forEach((row) => checkedIds.add(row.id))
+}
+
+const selected = ref<string | null>(null)
+const detail = ref<InboxDetail | null>(null)
+const highlightItemId = ref<string | null>(null)
+let highlightTimer: ReturnType<typeof setTimeout> | undefined
+function flashMentionItem(itemId: string | null) {
+  clearTimeout(highlightTimer)
+  highlightItemId.value = itemId
+  if (itemId) {
+    highlightTimer = setTimeout(() => {
+      if (highlightItemId.value === itemId) highlightItemId.value = null
+    }, 2200)
+  }
+}
+
+const drafts = reactive({
+  reply: {} as Record<string, string>,
+  note: {} as Record<string, string>,
+})
+const composerModes = reactive<Record<string, 'reply' | 'note'>>({})
+const draftImages = reactive<Record<string, { key: string }[]>>({})
+const uploadCounts = reactive<Record<string, number>>({})
+const deliveryModes = reactive<Record<string, 'auto' | 'immediate'>>({})
 const emailResults = reactive<Record<string, EmailResult>>({})
+const emailSending = reactive<Record<string, boolean>>({})
+
+const images = computed(() => (selected.value ? draftImages[selected.value] || [] : []))
+const uploading = computed(() => !!selected.value && !!uploadCounts[selected.value])
+const replyDraft = computed({
+  get: () => (selected.value ? drafts.reply[selected.value] || '' : ''),
+  set: (value: string) => {
+    if (selected.value) drafts.reply[selected.value] = value
+  },
+})
+const noteDraft = computed({
+  get: () => (selected.value ? drafts.note[selected.value] || '' : ''),
+  set: (value: string) => {
+    if (selected.value) drafts.note[selected.value] = value
+  },
+})
+const deliveryMode = computed({
+  get: () => (selected.value ? deliveryModes[selected.value] ?? 'auto' : 'auto'),
+  set: (value: 'auto' | 'immediate') => {
+    if (selected.value) deliveryModes[selected.value] = value
+  },
+})
+const activeComposerMode = computed<'reply' | 'note'>({
+  get: () => {
+    const id = selected.value
+    const conv = detail.value?.conversation
+    if (!id || !conv) return 'reply'
+    const assignedToOther =
+      ['open', 'pending'].includes(conv.status) && !!conv.assignee && conv.assignee.id !== currentUserId.value
+    if (conv.status === 'snoozed' || (assignedToOther && !canReassign.value)) return 'note'
+    return composerModes[id] ?? (assignedToOther ? 'note' : 'reply')
+  },
+  set: (value) => {
+    if (selected.value) composerModes[selected.value] = value
+  },
+})
+
 const error = ref('')
 const loading = ref(true)
 const sending = ref(false)
+const noteSending = ref(false)
 const activeAction = ref<string | null>(null)
-const busy = computed(() => sending.value || activeAction.value !== null)
+const busy = computed(() => sending.value || noteSending.value || activeAction.value !== null)
 let commandQueue: Promise<void> = Promise.resolve()
+
 const showDetails = ref(true)
 const drawer = ref(false)
+const wide = ref(false)
 const feedbacks = ref<{ id: string; slug: string; title: string; status: string }[]>([])
 const feedbackPage = ref(0)
 const feedbackTotal = ref(0)
+const feedbackSlug = ref<string | null>(null)
+const feedbackOpen = ref(false)
 const pending = new Map<string, { signature: string; requestId: string; expectedLastSeq: number }>()
-const wide = ref(false)
+
 let listVersion = 0
 let detailVersion = 0
 let polling: ReturnType<typeof setInterval> | undefined
 let media: MediaQueryList | undefined
 let pollingBusy = false
+
 const date = (value: string | null) => (value ? new Date(value).toLocaleString(locale.value) : '')
-const canReply = computed(() => !!detail.value && ['open', 'pending'].includes(detail.value.conversation.status))
-const isAiHandling = computed(() => detail.value?.conversation.status === 'ai_handling')
-// While the AI handles the chat the reply box cannot take text; clicking it points
-// at the button that hands the chat to the user instead of a "not allowed" cursor.
-const takeoverButton = ref<{ $el: HTMLElement } | null>(null)
-const takeoverPulse = ref(false)
-function pointToTakeover() {
-  takeoverButton.value?.$el.focus()
-  // Restart the animation even if a previous pulse is still running.
-  takeoverPulse.value = false
-  requestAnimationFrame(() => { takeoverPulse.value = true })
+
+function waitLabel(iso: string | null) {
+  if (!iso) return ''
+  const minutes = Math.max(1, Math.round((Date.now() - Date.parse(iso)) / 60_000))
+  return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`
 }
-// Arriving from the Demo Widget: point once at what that chat needs next, the
-// takeover button while the AI handles it, or the reply box once a person has it.
-const { state: onboarding } = useOnboarding()
-// Also watched on the request itself: the chat may already be the one on screen.
-watch([() => detail.value?.conversation, () => onboarding.value.highlightReply], async ([conversation]) => {
-  if (!conversation || conversation.id !== onboarding.value.highlightReply) return
-  onboarding.value.highlightReply = null
-  await nextTick()
-  if (isAiHandling.value) pointToTakeover()
-  else if (canReply.value) replyInput.value?.focus()
-})
-const takeoverPending = computed(() => isAiHandling.value && !!detail.value?.conversation.takeoverPending)
-const takeoverFocusId = ref<string | null>(null)
-watch(canReply, async (available) => {
-  if (!available || takeoverFocusId.value !== selected.value) return
-  takeoverFocusId.value = null
-  await nextTick()
-  replyInput.value?.focus()
-})
-const canClose = computed(() => !!detail.value && detail.value.conversation.status !== 'closed')
+
+function canManageConversation(conv: InboxConversation | undefined) {
+  if (!conv || conv.status === 'closed') return false
+  return canReassign.value || !conv.assignee || conv.assignee.id === currentUserId.value
+}
+
+const detailManageable = computed(() => canManageConversation(detail.value?.conversation))
+const detailCanSnooze = computed(
+  () => detailManageable.value && ['open', 'pending'].includes(detail.value?.conversation.status ?? ''),
+)
+const detailCanClose = computed(
+  () => detailManageable.value && detail.value?.conversation.status !== 'closed',
+)
+const detailCanQuickClaim = computed(
+  () =>
+    !!detail.value &&
+    !detail.value.conversation.assignee &&
+    ['open', 'pending'].includes(detail.value.conversation.status),
+)
+
 const statusHint = computed(() => {
   const conversation = detail.value?.conversation
   if (!conversation) return ''
@@ -163,19 +269,191 @@ const statusHint = computed(() => {
     : label
 })
 
+// Onboarding integration
+const takeoverPulse = ref(false)
+function pointToTakeover() {
+  composerRef.value?.focusTakeoverButton()
+  takeoverPulse.value = false
+  requestAnimationFrame(() => {
+    takeoverPulse.value = true
+  })
+}
+const { state: onboarding } = useOnboarding()
+watch([() => detail.value?.conversation, () => onboarding.value.highlightReply], async ([conversation]) => {
+  if (!conversation || conversation.id !== onboarding.value.highlightReply) return
+  onboarding.value.highlightReply = null
+  await nextTick()
+  if (conversation.status === 'ai_handling') pointToTakeover()
+  else if (['open', 'pending'].includes(conversation.status)) composerRef.value?.focusReply()
+})
+
+const takeoverFocusId = ref<string | null>(null)
+const isAiHandling = computed(() => detail.value?.conversation.status === 'ai_handling')
+const canReply = computed(
+  () =>
+    !!detail.value &&
+    ['open', 'pending'].includes(detail.value.conversation.status) &&
+    (!detail.value.conversation.assignee || detail.value.conversation.assignee.id === currentUserId.value),
+)
+watch(canReply, async (available) => {
+  if (!available || takeoverFocusId.value !== selected.value) return
+  takeoverFocusId.value = null
+  await nextTick()
+  composerRef.value?.focusReply()
+})
+
+function openFeedback(slug: string) {
+  feedbackSlug.value = slug
+  feedbackOpen.value = true
+}
+function openArticle(slug: string) {
+  window.open(localePath(`/help/${encodeURIComponent(slug)}`), '_blank', 'noopener,noreferrer')
+}
+
+function showSystemNotice(part: Content['parts'][number]) {
+  return (
+    part.type === 'system_event' &&
+    ((part.kind === 'handoff' && part.reason !== 'ai_error') ||
+      ['takeover', 'snoozed', 'resumed', 'closed', 'assigned', 'unassigned'].includes(part.kind))
+  )
+}
+
+function handoffNotice(part: SystemEventPart) {
+  if (part.reason === 'ai_paused' && part.detail && te(`inbox.handoffNotices.${part.detail}`))
+    return t(`inbox.handoffNotices.${part.detail}`)
+  const builtin = part.rule?.id
+  const key =
+    part.reason === 'support_rule' &&
+    builtin &&
+    ['builtin-billing', 'builtin-account-access', 'builtin-privacy-legal'].includes(builtin)
+      ? builtin
+      : part.reason
+  return t(`inbox.handoffNotices.${key}`)
+}
+
+function customerConfirmation(content: Content) {
+  const part = content.parts.find((p) => p.type === 'system_event' && p.kind === 'handoff')
+  if (part?.type !== 'system_event') return ''
+  return part.customerNotice ?? t(`widget.conversationNotices.${customerNoticeKind(part.reason, part.rule?.id)}`)
+}
+
+function systemNoticeText(
+  part: SystemEventPart,
+  author: { id: string; name: string | null } | null,
+) {
+  const actorName = author?.name || t('widget.messageStaff')
+  if (part.kind === 'takeover') {
+    return t(author?.id && author.id === currentUserId.value ? 'inbox.noticeTakeoverSelf' : 'inbox.noticeTakeover', {
+      name: actorName,
+    })
+  }
+  if (part.kind === 'snoozed') {
+    return t('inbox.noticeSnoozed', { name: actorName, time: date(part.dueAt ?? null) })
+  }
+  if (part.kind === 'resumed') {
+    return part.reason === 'timeout' ? t('inbox.noticeResumedTimeout') : t('inbox.noticeResumed', { name: actorName })
+  }
+  if (part.kind === 'closed') {
+    return t('inbox.noticeClosed', { name: actorName })
+  }
+  if (part.kind === 'assigned') {
+    const targetName = part.toAssigneeName || t('widget.messageStaff')
+    if (part.reason === 'auto_reply') return t('inbox.noticeAssignedAutoReply', { actor: targetName })
+    if (part.reason === 'auto_snooze') return t('inbox.noticeAssignedAutoSnooze', { actor: targetName })
+    if (part.reason === 'admin_takeover') {
+      return t('inbox.noticeAssignedAdminTakeover', {
+        actor: actorName,
+        previous: part.fromAssigneeName || t('widget.messageStaff'),
+      })
+    }
+    if (author?.id && part.toAssigneeId === author.id) {
+      return t('inbox.noticeAssignedSelf', { actor: actorName })
+    }
+    return t('inbox.noticeAssignedManual', { actor: actorName, target: targetName })
+  }
+  if (part.kind === 'unassigned') {
+    const previousName = part.fromAssigneeName || t('widget.messageStaff')
+    if (part.reason === 'member_suspended') return t('inbox.noticeUnassignedMemberSuspended', { previous: previousName })
+    if (part.reason === 'member_removed') return t('inbox.noticeUnassignedMemberRemoved', { previous: previousName })
+    if (author?.id && part.fromAssigneeId === author.id) {
+      return t('inbox.noticeUnassignedSelf', { actor: actorName })
+    }
+    return t('inbox.noticeUnassignedManual', { actor: actorName, previous: previousName })
+  }
+  return ''
+}
+
+const visibleItems = computed(() =>
+  (detail.value?.items ?? []).filter(
+    (item) => item.authorType !== 'system' || item.content.parts.some(showSystemNotice),
+  ),
+)
+
+function noteTextOf(content: Content) {
+  const part = content.parts.find((p) => p.type === 'text')
+  return part && part.type === 'text' ? part.text : ''
+}
+
+function noteMentionsOf(content: Content) {
+  const part = content.parts.find((p) => p.type === 'text')
+  return part && part.type === 'text' && 'mentions' in part && Array.isArray(part.mentions)
+    ? (part.mentions as { userId: string; name: string }[])
+    : []
+}
+
+function noteSegments(content: Content) {
+  const text = noteTextOf(content)
+  const mentions = noteMentionsOf(content)
+  if (!mentions.length) return [{ text, mention: null as { userId: string; name: string } | null }]
+  const escape = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const pattern = new RegExp(`(${mentions.map((m) => `@${escape(m.name)}`).join('|')})`)
+  return text
+    .split(pattern)
+    .filter(Boolean)
+    .map((part) => ({
+      text: part,
+      mention: mentions.find((m) => `@${m.name}` === part) ?? null,
+    }))
+}
+
 async function refreshList(more = false) {
   const version = ++listVersion
   loading.value = true
   error.value = ''
   try {
-    const cursor = more ? nextCursor.value : null
-    const data = await useApiFetch<{ items: typeof rows.value; nextCursor: string | null }>(
-      '/api/admin/inbox/conversations',
-      { query: { ...filters, ...(cursor ? { cursor } : {}) } },
-    )
-    if (version !== listVersion) return
-    rows.value = more ? [...new Map([...rows.value, ...data.items].map((row) => [row.id, row])).values()] : data.items
-    nextCursor.value = data.nextCursor
+    if (isMentions.value) {
+      const cursor = more ? mentionNextCursor.value : null
+      const data = await useApiFetch<{ items: InboxMentionItem[]; nextCursor: string | null }>(
+        '/api/admin/inbox/mentions',
+        { query: { filter: mentionFilter.value, ...(cursor ? { cursor } : {}) } },
+      )
+      if (version !== listVersion) return
+      mentionRows.value = more
+        ? [...new Map([...mentionRows.value, ...data.items].map((row) => [row.conversation.id, row])).values()]
+        : data.items
+      mentionNextCursor.value = data.nextCursor
+    } else {
+      const cursor = more ? nextCursor.value : null
+      const data = await useApiFetch<{ items: typeof rows.value; nextCursor: string | null }>(
+        '/api/admin/inbox/conversations',
+        {
+          query: {
+            queue: queue.value,
+            status: filters.status,
+            ...(queue.value === 'all' ? { assignee: filters.assignee } : {}),
+            priority: filters.priority,
+            q: filters.q,
+            sort: activeSort.value,
+            ...(cursor ? { cursor } : {}),
+          },
+        },
+      )
+      if (version !== listVersion) return
+      rows.value = more
+        ? [...new Map([...rows.value, ...data.items].map((row) => [row.id, row])).values()]
+        : data.items
+      nextCursor.value = data.nextCursor
+    }
     void refreshBadge()
   } catch {
     if (version === listVersion) error.value = t('inbox.loadFailed')
@@ -183,6 +461,7 @@ async function refreshList(more = false) {
     if (version === listVersion) loading.value = false
   }
 }
+
 async function loadDetail(id: string, older = false, initial = false) {
   const version = detailVersion
   const query = older
@@ -193,7 +472,8 @@ async function loadDetail(id: string, older = false, initial = false) {
   const data = await useApiFetch<InboxDetail>(`/api/admin/inbox/conversations/${id}`, { query })
   if (id !== selected.value || version !== detailVersion) return
   Object.assign(emailResults, data.emails)
-  const atBottom = !timeline.value || timeline.value.scrollHeight - timeline.value.scrollTop - timeline.value.clientHeight < 80
+  const atBottom =
+    !timeline.value || timeline.value.scrollHeight - timeline.value.scrollTop - timeline.value.clientHeight < 80
   const previousHeight = timeline.value?.scrollHeight ?? 0
   if (detail.value && !initial) {
     const items = [...new Map([...detail.value.items, ...data.items].map((item) => [item.id, item])).values()].sort(
@@ -204,23 +484,41 @@ async function loadDetail(id: string, older = false, initial = false) {
       ...data,
       items,
       nextBeforeSeq: older ? data.nextBeforeSeq : detail.value.nextBeforeSeq,
-      nextAfterSeq: older ? detail.value.nextAfterSeq : data.nextAfterSeq,
+      nextAfterSeq: older ? data.nextAfterSeq : data.nextAfterSeq,
     }
   } else detail.value = data
+  markMentionReadLocal(id)
   await nextTick()
   if (timeline.value) {
-    if (older) timeline.value.scrollTop += timeline.value.scrollHeight - previousHeight
-    else if (initial || atBottom) timeline.value.scrollTop = timeline.value.scrollHeight
+    if (highlightItemId.value && initial) {
+      const target = timeline.value.querySelector(`[data-inbox-message="${highlightItemId.value}"]`)
+      if (target) target.scrollIntoView({ block: 'center' })
+      else timeline.value.scrollTop = timeline.value.scrollHeight
+    } else if (older) {
+      timeline.value.scrollTop += timeline.value.scrollHeight - previousHeight
+    } else if (initial || atBottom) {
+      timeline.value.scrollTop = timeline.value.scrollHeight
+    }
   }
   if (!older) reportRead()
 }
+
 function reportRead() {
   const id = selected.value
   const element = timeline.value
-  if (!id || !detail.value || !element || document.hidden || feedbackOpen.value || !element.clientHeight
-    || element.scrollHeight - element.scrollTop - element.clientHeight > 8) return
+  if (
+    !id ||
+    !detail.value ||
+    !element ||
+    document.hidden ||
+    feedbackOpen.value ||
+    !element.clientHeight ||
+    element.scrollHeight - element.scrollTop - element.clientHeight > 8
+  )
+    return
   markRead(id, detail.value.nextAfterSeq)
 }
+
 async function loadFeedback(more = false) {
   const id = selected.value
   if (!id) return
@@ -233,19 +531,21 @@ async function loadFeedback(more = false) {
   feedbackPage.value = page
   feedbackTotal.value = data.pagination.total
 }
+
 function clearSelection() {
   takeoverFocusId.value = null
   selected.value = null
   detail.value = null
+  highlightItemId.value = null
   detailVersion++
 }
 
-// Picking from the list also puts the conversation in the address, so a reload
-// or a shared link opens it, and a later link to it is a real route change.
-function select(id: string) {
+function select(id: string, mentionItemId?: string) {
+  flashMentionItem(mentionItemId ?? null)
   void open(id)
   if (route.query.conversationId !== id) void router.replace({ query: { ...route.query, conversationId: id } })
 }
+
 async function open(id: string) {
   if (id !== selected.value) takeoverFocusId.value = null
   detailVersion++
@@ -257,10 +557,88 @@ async function open(id: string) {
   error.value = ''
   try {
     await Promise.all([loadDetail(id, false, true), loadFeedback()])
+    if (isMentions.value) {
+      const mRow = mentionRows.value.find((m) => m.conversation.id === id)
+      if (mRow && !mRow.readAt) mRow.readAt = new Date().toISOString()
+    }
+    const listRow = rows.value.find((r) => r.id === id)
+    if (listRow) listRow.hasUnreadMention = false
+    void refreshBadge()
   } catch {
     if (id === selected.value) error.value = t('inbox.loadFailed')
   }
 }
+
+function selectQueue(nextQueue: InboxQueue) {
+  if (queue.value === nextQueue) return
+  queue.value = nextQueue
+  checkedIds.clear()
+  if (nextQueue !== 'mentions' && !queueStatusOptions.value.includes(filters.status)) {
+    filters.status = 'open'
+  }
+  void refreshList()
+}
+
+function pickStatus(status: InboxStatusFilter) {
+  filters.status = status
+  if (route.query.status !== undefined) {
+    const { status: _status, ...query } = route.query
+    void router.replace({ query })
+  }
+}
+
+function shouldAdvanceAfterAction(action: string, extra: Record<string, unknown>) {
+  if (action === 'close' || action === 'snooze') return true
+  if (action === 'assign') {
+    const target = extra.assigneeUserId as string | null
+    if (queue.value === 'mine' && target !== currentUserId.value) return true
+    if (queue.value === 'unassigned' && target !== null && target !== currentUserId.value) return true
+    if (queue.value === 'all' && filters.assignee !== 'anyone') {
+      if (filters.assignee === 'unassigned' && target !== null) return true
+      if (filters.assignee !== 'unassigned' && target !== filters.assignee) return true
+    }
+  }
+  return false
+}
+
+function advanceIfRemoved(actedId: string, previousIds: string[]) {
+  if (selected.value !== actedId) return
+  const stillVisible = rows.value.some((r) => r.id === actedId)
+  if (stillVisible) return
+  const oldIndex = previousIds.indexOf(actedId)
+  const nextRow = rows.value[Math.min(oldIndex, rows.value.length - 1)] ?? rows.value[0] ?? null
+  if (nextRow && window.matchMedia('(min-width: 768px)').matches) {
+    select(nextRow.id)
+  } else {
+    clearSelection()
+  }
+}
+
+function handleApiError(e: unknown, conversationId: string) {
+  type InboxErrorPayload = { code?: string; assignee?: { name?: string | null } }
+  const err = e as {
+    statusCode?: number
+    status?: number
+    data?: InboxErrorPayload & { data?: InboxErrorPayload }
+  }
+  const status = err?.statusCode ?? err?.status
+  const payload = err?.data?.data ?? err?.data
+  const code = payload?.code
+  if (status === 409) pending.delete(conversationId)
+  if (code === 'assignee_conflict') {
+    const name = payload?.assignee?.name
+    toast.warning(name ? t('inbox.assigneeConflictNamed', { name }) : t('inbox.assigneeConflict'))
+  } else if (code === 'no_change') {
+    // State already matches the requested outcome; caller refreshes silently.
+  } else if (code === 'forbidden' || status === 403) {
+    toast.warning(t('inbox.actionForbidden'))
+  } else if (status === 409) {
+    toast.error(t('inbox.conflict'))
+  } else {
+    toast.error(t('inbox.operationFailed'))
+  }
+}
+
 async function command(action: string, extra: Record<string, unknown> = {}) {
   if (action === 'reply' ? sending.value : activeAction.value !== null) return
   const id = selected.value
@@ -269,9 +647,10 @@ async function command(action: string, extra: Record<string, unknown> = {}) {
   else activeAction.value = action
   const previous = commandQueue
   let release!: () => void
-  commandQueue = new Promise<void>(resolve => { release = resolve })
+  commandQueue = new Promise<void>((resolve) => {
+    release = resolve
+  })
   try {
-    // Serialize writes so the next command uses the sequence returned by the previous one.
     await previous
     if (id === selected.value && version === detailVersion) await executeCommand(action, extra)
   } finally {
@@ -280,11 +659,21 @@ async function command(action: string, extra: Record<string, unknown> = {}) {
     release()
   }
 }
+
 async function executeCommand(action: string, extra: Record<string, unknown> = {}) {
-  if (!detail.value || !selected.value || (action === 'reply' && (!canReply.value || !sendable.value || uploading.value))) return
+  if (!detail.value || !selected.value) return
   const id = selected.value
   const version = detailVersion
-  const content: Content = { parts: [...(draft.value.trim() ? [{ type: 'text' as const, text: draft.value.trim() }] : []), ...images.value.map(image => ({ type: 'image' as const, storage_key: image.key }))] }
+  const prevRowIds = rows.value.map((r) => r.id)
+  const sendable = !!replyDraft.value.trim() || images.value.length > 0
+  if (action === 'reply' && (!canReply.value || !sendable || uploading.value)) return
+
+  const content: Content = {
+    parts: [
+      ...(replyDraft.value.trim() ? [{ type: 'text' as const, text: replyDraft.value.trim() }] : []),
+      ...images.value.map((image) => ({ type: 'image' as const, storage_key: image.key })),
+    ],
+  }
   const payload =
     action === 'reply'
       ? { notifyByEmail: deliveryMode.value === 'immediate', content }
@@ -297,56 +686,198 @@ async function executeCommand(action: string, extra: Record<string, unknown> = {
   }
   error.value = ''
   try {
+    const body =
+      action === 'reply' || action === 'assign' || action === 'takeover_assignee'
+        ? { ...payload, requestId: request.requestId }
+        : { ...payload, requestId: request.requestId, expectedLastSeq: request.expectedLastSeq }
     const result = await useApiFetch<InboxCommandResult>(
       `/api/admin/inbox/conversations/${id}/${action === 'reply' ? 'replies' : 'actions'}`,
-      {
-        method: 'POST',
-        retry: 0,
-        body: { ...payload, requestId: request.requestId, expectedLastSeq: request.expectedLastSeq },
-      },
+      { method: 'POST', retry: 0, body },
     )
     pending.delete(id)
-    const row = rows.value.find((row) => row.id === id)
+    const row = rows.value.find((r) => r.id === id)
     if (row) Object.assign(row, result.conversation)
     if (id === selected.value && detail.value) detail.value.conversation = result.conversation
+
     if (action === 'takeover' && id === selected.value && version === detailVersion) {
       if (result.conversation.takeoverPending) takeoverFocusId.value = id
-      else { await nextTick(); replyInput.value?.focus() }
-    }
-    if (action === 'reply') {
-      drafts[id] = ''
-      draftImages[id] = []
-      if (result.email) emailResults[result.item.id] = result.email
-      if (id === selected.value && version === detailVersion && detail.value) {
-        if (!detail.value.items.some(item => item.id === result.item.id)) {
-          const user = session.value?.user
-          detail.value.items.push({
-            ...result.item, content, authorType: 'staff', context: null, agentRunId: null,
-            author: user ? { id: user.id, name: user.name, image: user.image, isAnonymous: false } : null,
-          })
-          detail.value.items.sort((a, b) => a.seq - b.seq)
-        }
-        sending.value = false
-        void nextTick(() => {
-          if (id !== selected.value || version !== detailVersion || sending.value) return
-          replyInput.value?.focus()
-          if (timeline.value) timeline.value.scrollTop = timeline.value.scrollHeight
-        })
+      else {
+        composerModes[id] = 'reply'
+        composerRef.value?.focusReply()
       }
     }
-    void refreshBadge()
-    if (id === selected.value) {
+    if (action === 'takeover_assignee' && id === selected.value) {
+      composerModes[id] = 'reply'
+      composerRef.value?.focusReply()
+    }
+    if (action === 'reply') {
+      drafts.reply[id] = ''
+      draftImages[id] = []
+      if (result.email) emailResults[result.item.id] = result.email
+    }
+
+    await refreshList()
+    if (shouldAdvanceAfterAction(action, extra)) {
+      advanceIfRemoved(id, prevRowIds)
+    } else if (id === selected.value) {
       void loadDetail(id).catch(() => {
         if (id === selected.value && version === detailVersion) error.value = t('inbox.loadFailed')
       })
     }
   } catch (e) {
-    const status = (e as { statusCode?: number }).statusCode
-    if (status === 409) pending.delete(id)
-    toast.error(status === 409 ? t('inbox.conflict') : t('inbox.operationFailed'))
-    if (status === 409 && id === selected.value) await loadDetail(id).catch(() => {})
+    handleApiError(e, id)
+    if (id === selected.value) await loadDetail(id).catch(() => {})
+    void refreshList()
   }
 }
+
+async function sendInternalNote(mentionUserIds: string[]) {
+  const id = selected.value
+  const text = noteDraft.value.trim()
+  if (!id || !text || noteSending.value) return
+  noteSending.value = true
+  try {
+    const result = await useApiFetch<InboxNoteResult>(`/api/admin/inbox/conversations/${id}/notes`, {
+      method: 'POST',
+      retry: 0,
+      body: { requestId: crypto.randomUUID(), text, mentionUserIds },
+    })
+    drafts.note[id] = ''
+    if (id === selected.value && detail.value) {
+      detail.value.conversation = result.conversation
+      if (!detail.value.items.some((item) => item.id === result.item.id)) {
+        detail.value.items.push(result.item)
+        detail.value.items.sort((a, b) => a.seq - b.seq)
+      }
+      detail.value.nextAfterSeq = Math.max(detail.value.nextAfterSeq, result.item.seq)
+      await nextTick()
+      if (timeline.value) timeline.value.scrollTop = timeline.value.scrollHeight
+    }
+    void refreshList()
+  } catch (e) {
+    handleApiError(e, id)
+  } finally {
+    noteSending.value = false
+  }
+}
+
+async function executeRowAction(
+  row: InboxConversation,
+  action: string,
+  extra: Record<string, unknown> = {},
+) {
+  const prevRowIds = rows.value.map((r) => r.id)
+  try {
+    const body =
+      action === 'assign' || action === 'takeover_assignee'
+        ? { action, ...extra, requestId: crypto.randomUUID() }
+        : { action, ...extra, requestId: crypto.randomUUID(), expectedLastSeq: row.lastSeq }
+    const result = await useApiFetch<InboxCommandResult>(
+      `/api/admin/inbox/conversations/${row.id}/actions`,
+      { method: 'POST', retry: 0, body },
+    )
+    if (selected.value === row.id && detail.value) {
+      detail.value.conversation = result.conversation
+    }
+    await refreshList()
+    if (selected.value === row.id) {
+      if (shouldAdvanceAfterAction(action, extra)) advanceIfRemoved(row.id, prevRowIds)
+      else void loadDetail(row.id).catch(() => {})
+    }
+  } catch (e) {
+    handleApiError(e, row.id)
+    void refreshList()
+    if (selected.value === row.id) void loadDetail(row.id).catch(() => {})
+  }
+}
+
+async function startMentionOnConversation(conversationId: string, memberId: string | null) {
+  if (selected.value !== conversationId) {
+    select(conversationId)
+    await nextTick()
+  }
+  composerModes[conversationId] = 'note'
+  await nextTick()
+  composerRef.value?.insertAt(memberId)
+}
+
+async function handOffConversation(conv: InboxConversation) {
+  try {
+    await useApiFetch<InboxCommandResult>(`/api/admin/inbox/conversations/${conv.id}/actions`, {
+      method: 'POST',
+      retry: 0,
+      body: { action: 'assign', assigneeUserId: null, requestId: crypto.randomUUID() },
+    })
+    if (queue.value === 'mine') queue.value = 'unassigned'
+    await refreshList()
+    select(conv.id)
+    await nextTick()
+    composerModes[conv.id] = 'note'
+    await nextTick()
+    composerRef.value?.insertAt(null)
+  } catch (e) {
+    handleApiError(e, conv.id)
+  }
+}
+
+async function runBulkAction(
+  action: 'assign' | 'snooze' | 'close',
+  extra: Record<string, unknown> = {},
+) {
+  if (bulkBusy.value || !selectedRows.value.length) return
+  if (action === 'close') {
+    const confirmed = await confirm({
+      title: t('inbox.close'),
+      description: t('inbox.confirmBulkClose', { count: selectedRows.value.length }),
+      confirmText: t('inbox.close'),
+      cancelText: t('inbox.cancel'),
+    })
+    if (!confirmed || !selectedRows.value.length) return
+  }
+  bulkBusy.value = true
+  const ids = selectedRows.value.map((r) => r.id)
+  const prevRowIds = rows.value.map((r) => r.id)
+  try {
+    const result = await useApiFetch<InboxBatchResult>('/api/admin/inbox/conversations/batch', {
+      method: 'POST',
+      retry: 0,
+      body: { requestId: crypto.randomUUID(), conversationIds: ids, action, ...extra },
+    })
+    checkedIds.clear()
+    if (result.updatedCount > 0) {
+      const skippedDesc = result.skippedCount ? t('inbox.bulkSkipped', { count: result.skippedCount }) : undefined
+      if (action === 'assign') {
+        const target = extra.assigneeUserId as string | null
+        const targetName =
+          target === currentUserId.value
+            ? t('inbox.you')
+            : members.value.find((m) => m.id === target)?.name || t('widget.messageStaff')
+        toast(
+          target === null
+            ? t('inbox.bulkUnassigned', { count: result.updatedCount })
+            : t('inbox.bulkAssigned', { name: targetName, count: result.updatedCount }),
+          skippedDesc ? { description: skippedDesc } : undefined,
+        )
+      } else if (action === 'snooze') {
+        toast(t('inbox.bulkSnoozed', { count: result.updatedCount }), skippedDesc ? { description: skippedDesc } : undefined)
+      } else {
+        toast(t('inbox.bulkClosed', { count: result.updatedCount }), skippedDesc ? { description: skippedDesc } : undefined)
+      }
+    } else {
+      toast(t('inbox.bulkNoChange'), { description: t('inbox.bulkNoChangeHint') })
+    }
+    await refreshList()
+    if (selected.value && result.updatedIds.includes(selected.value)) {
+      if (shouldAdvanceAfterAction(action, extra)) advanceIfRemoved(selected.value, prevRowIds)
+      else void loadDetail(selected.value).catch(() => {})
+    }
+  } catch (e) {
+    handleApiError(e, ids[0]!)
+  } finally {
+    bulkBusy.value = false
+  }
+}
+
 async function retryEmail(itemId: string) {
   if (!selected.value || !emailResults[itemId]?.canRetry) return
   emailResults[itemId]!.canRetry = false
@@ -359,13 +890,11 @@ async function retryEmail(itemId: string) {
     emailResults[itemId] = result.email
   } catch {
     emailResults[itemId] = { status: 'failed', canRetry: false }
-  } finally { emailSending[itemId] = false }
+  } finally {
+    emailSending[itemId] = false
+  }
 }
-function sendKey(event: KeyboardEvent) {
-  if (event.isComposing || event.keyCode === 229) return
-  event.preventDefault()
-  if (sendable.value && !uploading.value && canReply.value) void command('reply')
-}
+
 function wakeTime(choice: string) {
   const value = new Date()
   if (choice === 'hour' || choice === 'threeHours')
@@ -386,78 +915,126 @@ function wakeTime(choice: string) {
   }
   return value.toISOString()
 }
+
+async function closeRowConversation(row: InboxConversation) {
+  if (
+    await confirm({
+      title: t('inbox.close'),
+      description: t('inbox.confirmClose'),
+      confirmText: t('inbox.close'),
+      cancelText: t('inbox.cancel'),
+    })
+  ) {
+    await executeRowAction(row, 'close')
+  }
+}
+
 async function closeConversation() {
   const id = selected.value
-  if (await confirm({ title: t('inbox.close'), description: t('inbox.confirmClose'), confirmText: t('inbox.close'), cancelText: t('inbox.cancel') })) {
+  if (
+    await confirm({
+      title: t('inbox.close'),
+      description: t('inbox.confirmClose'),
+      confirmText: t('inbox.close'),
+      cancelText: t('inbox.cancel'),
+    })
+  ) {
     if (selected.value === id) await command('close')
   }
 }
+
 function resetFilters() {
   filters.q = ''
-  pickStatus('all')
   filters.priority = 'all'
-  filters.sort = 'newest'
+  if (queue.value === 'all') {
+    filters.status = 'all'
+    filters.assignee = 'anyone'
+  } else {
+    filters.status = 'open'
+  }
   void refreshList()
 }
-function closeSearch() { searchOpen.value = false; filters.q = ''; void refreshList() }
+
+function closeSearch() {
+  searchOpen.value = false
+  filters.q = ''
+  void refreshList()
+}
+
 async function uploadFiles(files: File[]) {
   const id = selected.value
   if (!id || sending.value || !canReply.value || !files.length) return
   uploadCounts[id] = (uploadCounts[id] || 0) + 1
   for (const file of files) {
     if (!file.type.startsWith('image/') || file.size > 16 * 1024 * 1024) {
-      toast.error(t('widget.uploadTooLarge', { size: 16 })); continue
+      toast.error(t('widget.uploadTooLarge', { size: 16 }))
+      continue
     }
-    if ((draftImages[id]?.length || 0) >= 9) { toast.error(t('widget.tooManyParts')); break }
+    if ((draftImages[id]?.length || 0) >= 9) {
+      toast.error(t('widget.tooManyParts'))
+      break
+    }
     try {
       const body = new FormData()
       body.append('file', file)
       const result = await useApiFetch<{ key: string }>('/api/upload', { method: 'POST', body })
       ;(draftImages[id] ??= []).push({ key: result.key })
-    } catch { toast.error(t('widget.uploadFailed')) }
+    } catch {
+      toast.error(t('widget.uploadFailed'))
+    }
   }
   uploadCounts[id]!--
 }
-function pickFiles(event: Event) {
-  const input = event.target as HTMLInputElement
-  void uploadFiles(Array.from(input.files || []))
-  input.value = ''
-}
-function pasteImages(event: ClipboardEvent) {
-  const files = Array.from(event.clipboardData?.files || []).filter(file => file.type.startsWith('image/'))
-  if (files.length) { event.preventDefault(); void uploadFiles(files) }
-}
+
 watch(
-  () => [filters.status, filters.priority, filters.sort],
-  () => void refreshList(),
+  () => [filters.status, filters.assignee, filters.priority, activeSort.value, mentionFilter.value],
+  () => {
+    checkedIds.clear()
+    void refreshList()
+  },
 )
+
 watch(
   () => route.query.status,
   () => {
-    const status = queryStatus()
-    if (status) filters.status = status
+    const status = inboxStatusFilter(route.query.status)
+    if (status) {
+      queue.value = 'all'
+      filters.status = status
+    }
   },
 )
+
 watch(
   () => route.query.conversationId,
   (id) => {
     if (typeof id !== 'string') return
-    // The list does not poll, so an in-page link can point at a conversation that
-    // started after it was loaded.
-    if (!rows.value.some(row => row.id === id)) void refreshList()
-    if (id !== selected.value) void open(id)
+    if (id !== selected.value) {
+      if (!rows.value.some((row) => row.id === id)) {
+        queue.value = 'all'
+        filters.status = 'all'
+        filters.assignee = 'anyone'
+        void refreshList()
+      }
+      void open(id)
+    }
   },
 )
+
 const updateWidth = () => {
   wide.value = media?.matches ?? false
 }
-watch(feedbackOpen, () => { void nextTick(reportRead) })
+watch(feedbackOpen, () => {
+  void nextTick(reportRead)
+})
+
 onMounted(() => {
-  media = matchMedia('(min-width: 1280px)')
+  media = matchMedia('(min-width: 1360px)')
   updateWidth()
   media.addEventListener('change', updateWidth)
   document.addEventListener('visibilitychange', reportRead)
   if (!canAccessInbox.value) return
+  void loadMembers()
   void refreshBadge()
   if (typeof route.query.conversationId === 'string') void open(route.query.conversationId)
   polling = setInterval(async () => {
@@ -472,229 +1049,897 @@ onMounted(() => {
     }
   }, 5000)
 })
+
 onBeforeUnmount(() => {
   detailVersion++
   listVersion++
   clearInterval(polling)
+  clearTimeout(highlightTimer)
   media?.removeEventListener('change', updateWidth)
   document.removeEventListener('visibilitychange', reportRead)
 })
 
-const { data: initialList, error: initialListError, status: initialListStatus } = await useFetch<{ items: typeof rows.value; nextCursor: string | null }>('/api/admin/inbox/conversations', {
-  query: { ...filters },
-  immediate: canAccessInbox.value,
+const { data: initialList, error: initialListError, status: initialListStatus } = await useFetch<{
+  items: typeof rows.value
+  nextCursor: string | null
+}>('/api/admin/inbox/conversations', {
+  query: {
+    queue: queue.value,
+    status: filters.status,
+    ...(queue.value === 'all' ? { assignee: filters.assignee } : {}),
+    priority: filters.priority,
+    q: filters.q,
+    sort: activeSort.value,
+  },
+  immediate: canAccessInbox.value && !isMentions.value,
   lazy: true,
 })
-watch([initialList, initialListError, initialListStatus], ([data, failure, status]) => {
-  // A filter change or refresh owns the list from then on, even if this request finishes later.
-  if (listVersion !== 0) return
-  if (data) {
-    rows.value = data.items
-    nextCursor.value = data.nextCursor
-  }
-  error.value = failure ? t('inbox.loadFailed') : ''
-  loading.value = status === 'pending'
-}, { immediate: true })
+
+watch(
+  [initialList, initialListError, initialListStatus],
+  ([data, failure, status]) => {
+    if (listVersion !== 0) return
+    if (data) {
+      rows.value = data.items
+      nextCursor.value = data.nextCursor
+    }
+    error.value = failure ? t('inbox.loadFailed') : ''
+    loading.value = status === 'pending'
+  },
+  { immediate: true },
+)
 </script>
 
 <template>
   <div v-if="!canAccessInbox" class="p-8">{{ t('inbox.forbidden') }}</div>
   <div v-else class="flex h-full min-h-0 flex-col bg-background" data-inbox>
     <div v-if="error" role="alert" class="border-b bg-destructive/10 px-4 py-2 text-xs text-destructive">{{ error }}</div>
-    <div class="flex min-h-0 flex-1">
-      <section class="flex w-full shrink-0 flex-col border-r border-border bg-card md:w-80" :class="selected ? 'hidden md:flex' : ''" data-conversation-list>
+    <div class="flex min-h-0 flex-1 flex-col md:flex-row">
+      <InboxQueueNav
+        :queue="queue"
+        :mine-open-count="mineOpenCount"
+        :unassigned-open-count="unassignedOpenCount"
+        :unread-mention-count="unreadMentionCount"
+        @select="selectQueue"
+      />
+
+      <section
+        class="flex w-full shrink-0 flex-col border-r border-border bg-card md:w-68 xl:w-80"
+        :class="selected ? 'hidden md:flex' : ''"
+        data-conversation-list
+      >
         <div class="shrink-0 border-b border-border px-4 py-3">
-          <div class="mb-3 flex h-8 items-center justify-between">
-            <h1 class="font-heading text-base font-bold">{{ t('inbox.title') }}</h1>
-            <div class="flex items-center gap-1">
-              <Button variant="ghost" size="icon" class="hover:bg-secondary/50 hover:text-foreground dark:hover:bg-secondary/50 size-8 text-muted-foreground" :class="searchOpen ? 'bg-secondary text-foreground' : ''" :title="t('inbox.search')" :aria-label="t('inbox.search')" @click="searchOpen ? closeSearch() : searchOpen = true"><Icon name="lucide:search" size="16" /></Button>
-              <Button variant="ghost" size="icon" class="hover:bg-secondary/50 hover:text-foreground dark:hover:bg-secondary/50 size-8 text-muted-foreground" :title="t('inbox.refresh')" :aria-label="t('inbox.refresh')" :disabled="loading" @click="refreshList()"><Icon name="lucide:refresh-cw" size="15" :class="loading ? 'animate-spin' : ''" /></Button>
+          <div class="flex min-h-8 items-center justify-between gap-2">
+            <h1 class="font-heading text-base font-bold">{{ t(`inbox.queues.${queue}`) }}</h1>
+            <div class="flex items-center gap-0.5">
+              <Button
+                v-if="!isMentions"
+                variant="ghost"
+                size="icon"
+                class="size-8 text-muted-foreground hover:bg-secondary/50 hover:text-foreground dark:hover:bg-secondary/50"
+                :class="searchOpen ? 'bg-secondary text-foreground' : ''"
+                :title="t('inbox.search')"
+                :aria-label="t('inbox.search')"
+                @click="searchOpen ? closeSearch() : (searchOpen = true)"
+              >
+                <Icon name="lucide:search" size="16" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                class="size-8 text-muted-foreground hover:bg-secondary/50 hover:text-foreground dark:hover:bg-secondary/50"
+                :title="t('inbox.refresh')"
+                :aria-label="t('inbox.refresh')"
+                :disabled="loading"
+                @click="refreshList()"
+              >
+                <Icon name="lucide:refresh-cw" size="15" :class="loading ? 'animate-spin' : ''" />
+              </Button>
             </div>
           </div>
-          <form v-if="searchOpen" class="relative mb-3" @submit.prevent="refreshList()" @keydown.esc="closeSearch">
-            <Input v-model="filters.q" autofocus :placeholder="t('inbox.search')" :aria-label="t('inbox.search')" class="h-8 pr-8 text-xs" />
-            <Button type="button" variant="ghost" size="icon" class="hover:bg-secondary/50 hover:text-foreground dark:hover:bg-secondary/50 absolute right-0 top-0 size-8" :title="t('inbox.cancel')" :aria-label="t('inbox.cancel')" @click="closeSearch"><Icon name="lucide:x" size="13" /></Button>
+
+          <form v-if="searchOpen && !isMentions" class="relative mt-2" @submit.prevent="refreshList()" @keydown.esc="closeSearch">
+            <Input
+              v-model="filters.q"
+              autofocus
+              :placeholder="t('inbox.search')"
+              :aria-label="t('inbox.search')"
+              class="h-8 pr-8 text-xs"
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              class="absolute right-0 top-0 size-8 hover:bg-secondary/50 hover:text-foreground"
+              :title="t('inbox.cancel')"
+              :aria-label="t('inbox.cancel')"
+              @click="closeSearch"
+            >
+              <Icon name="lucide:x" size="13" />
+            </Button>
           </form>
-          <div class="flex items-center gap-1.5">
-            <DropdownMenu>
-              <DropdownMenuTrigger as-child>
-                <button type="button" class="flex h-7 min-w-0 flex-1 cursor-pointer items-center justify-between gap-1 rounded-full border border-border bg-card px-2.5 text-xs font-bold text-primary transition-colors hover:bg-background/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" :aria-label="t('inbox.status')"><span class="truncate">{{ filters.status === 'all' ? t('inbox.all') : t(`inbox.statuses.${filters.status}`) }}</span><Icon name="lucide:chevron-down" size="12" /></button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
-                <FilterOptionItem v-for="status in statusOptions" :key="status" :selected="filters.status === status" @select="pickStatus(status)">{{ status === 'all' ? t('inbox.all') : t(`inbox.statuses.${status}`) }}</FilterOptionItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <DropdownMenu>
-              <DropdownMenuTrigger as-child>
-                <button type="button" class="flex h-7 min-w-0 flex-1 cursor-pointer items-center justify-between gap-1 rounded-full border border-border bg-card px-2.5 text-xs font-bold text-primary transition-colors hover:bg-background/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" :aria-label="t('inbox.priority')"><span class="truncate">{{ filters.priority === 'all' ? t('inbox.allPriorities') : t(`inbox.${filters.priority}`) }}</span><Icon name="lucide:chevron-down" size="12" /></button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
-                <FilterOptionItem :selected="filters.priority === 'all'" @select="filters.priority = 'all'">{{ t('inbox.allPriorities') }}</FilterOptionItem>
-                <FilterOptionItem :selected="filters.priority === 'high'" @select="filters.priority = 'high'">{{ t('inbox.high') }}</FilterOptionItem>
-                <FilterOptionItem :selected="filters.priority === 'normal'" @select="filters.priority = 'normal'">{{ t('inbox.normal') }}</FilterOptionItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <Button variant="ghost" size="icon" class="hover:bg-secondary/50 hover:text-foreground dark:hover:bg-secondary/50 size-7 shrink-0 text-muted-foreground" :title="t(filters.sort === 'newest' ? 'inbox.newest' : 'inbox.oldest')" :aria-label="t(filters.sort === 'newest' ? 'inbox.newest' : 'inbox.oldest')" @click="filters.sort = filters.sort === 'newest' ? 'oldest' : 'newest'"><Icon :name="filters.sort === 'newest' ? 'lucide:arrow-down-wide-narrow' : 'lucide:arrow-up-narrow-wide'" size="15" /></Button>
+
+          <div class="mt-2 flex min-w-0 items-center justify-between gap-1 text-xs">
+            <template v-if="isMentions">
+              <span class="py-1.5 tabular-nums">
+                {{
+                  mentionFilter === 'unread'
+                    ? t('inbox.mentionsUnreadCount', { count: mentionRows.length })
+                    : t('inbox.mentionsConversationsCount', { count: mentionRows.length })
+                }}
+              </span>
+              <div class="inline-flex rounded-md bg-secondary/60 p-0.5">
+                <button
+                  v-for="choice in ['all', 'unread'] as const"
+                  :key="choice"
+                  type="button"
+                  class="rounded px-2 py-1"
+                  :class="mentionFilter === choice ? 'bg-card font-semibold shadow-xs' : 'text-muted-foreground'"
+                  @click="mentionFilter = choice"
+                >
+                  {{ choice === 'all' ? t('inbox.mentionsFilterAll') : t('inbox.mentionsFilterUnread') }}
+                </button>
+              </div>
+            </template>
+
+            <template v-else-if="selecting">
+              <div class="flex items-center gap-2 py-1">
+                <button
+                  type="button"
+                  role="checkbox"
+                  :aria-checked="allChecked"
+                  :aria-label="t('inbox.selectAll')"
+                  class="grid size-4 shrink-0 place-items-center rounded-[4px] border transition-colors"
+                  :class="allChecked ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/50 bg-card'"
+                  @click="toggleCheckAll"
+                >
+                  <Icon v-if="allChecked" name="lucide:check" size="11" />
+                </button>
+                <span class="font-semibold tabular-nums">{{ t('inbox.selectedCount', { count: selectedRows.length }) }}</span>
+              </div>
+              <div class="flex items-center gap-0.5">
+                <DropdownMenu>
+                  <DropdownMenuTrigger as-child>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      class="size-7 text-muted-foreground hover:bg-secondary hover:text-foreground"
+                      :disabled="bulkBusy"
+                      :title="t('inbox.assignSelected', { count: selectedRows.length })"
+                      :aria-label="t('inbox.assignSelected', { count: selectedRows.length })"
+                    >
+                      <Icon name="lucide:user-round-plus" size="14" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" class="w-52">
+                    <DropdownMenuLabel class="text-xs">
+                      {{ t('inbox.assignSelected', { count: selectedRows.length }) }}
+                    </DropdownMenuLabel>
+                    <DropdownMenuItem class="gap-2 text-xs" @select="runBulkAction('assign', { assigneeUserId: currentUserId })">
+                      <Icon name="lucide:user-round-check" size="14" />{{ t('inbox.assignToMe') }}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem class="gap-2 text-xs" @select="runBulkAction('assign', { assigneeUserId: null })">
+                      <Icon name="lucide:user-round-x" size="14" />{{ t('inbox.unassign') }}
+                    </DropdownMenuItem>
+                    <template v-if="canReassign">
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        v-for="member in members.filter((m) => m.id !== currentUserId)"
+                        :key="member.id"
+                        class="gap-2 text-xs"
+                        @select="runBulkAction('assign', { assigneeUserId: member.id })"
+                      >
+                        <UserAvatar :author="{ ...member, isAnonymous: false }" :size="5" />
+                        <span class="min-w-0 flex-1 truncate">{{ member.name || t('widget.messageStaff') }}</span>
+                      </DropdownMenuItem>
+                    </template>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+
+                <DropdownMenu>
+                  <DropdownMenuTrigger as-child>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      class="size-7 text-muted-foreground hover:bg-secondary hover:text-foreground"
+                      :disabled="bulkBusy"
+                      :title="t('inbox.snoozeSelected')"
+                      :aria-label="t('inbox.snoozeSelected')"
+                    >
+                      <Icon name="lucide:clock" size="14" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" class="w-48">
+                    <DropdownMenuLabel class="text-xs">{{ t('inbox.snoozeSelected') }}</DropdownMenuLabel>
+                    <DropdownMenuItem
+                      v-for="choice in snoozeChoices"
+                      :key="choice"
+                      class="text-xs"
+                      @select="runBulkAction('snooze', { wakeAt: wakeTime(choice), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })"
+                    >
+                      {{ t(`inbox.snoozeOptions.${choice}`) }}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  class="size-7 text-muted-foreground hover:bg-secondary hover:text-foreground"
+                  :disabled="bulkBusy"
+                  :title="t('inbox.closeSelected')"
+                  :aria-label="t('inbox.closeSelected')"
+                  @click="runBulkAction('close')"
+                >
+                  <Icon name="lucide:check-check" size="15" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  class="size-7 text-muted-foreground hover:bg-secondary hover:text-foreground"
+                  :title="t('inbox.clearSelection')"
+                  :aria-label="t('inbox.clearSelection')"
+                  @click="checkedIds.clear()"
+                >
+                  <Icon name="lucide:x" size="14" />
+                </Button>
+              </div>
+            </template>
+
+            <template v-else>
+              <DropdownMenu>
+                <DropdownMenuTrigger as-child>
+                  <button
+                    type="button"
+                    :aria-label="`${t('inbox.status')}: ${statusLabel(filters.status)}`"
+                    class="flex min-w-0 items-center gap-1 rounded-md py-1.5 hover:bg-muted"
+                  >
+                    <b class="tabular-nums">{{ rows.length }}</b>
+                    <span class="truncate">{{ statusLabel(filters.status) }}</span>
+                    <Icon name="lucide:chevron-down" size="12" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start">
+                  <DropdownMenuLabel>{{ t('inbox.status') }}</DropdownMenuLabel>
+                  <FilterOptionItem
+                    v-for="option in queueStatusOptions"
+                    :key="option"
+                    :selected="filters.status === option"
+                    @select="pickStatus(option)"
+                  >
+                    {{ statusLabel(option) }}
+                  </FilterOptionItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+
+              <DropdownMenu v-if="queue === 'all'">
+                <DropdownMenuTrigger as-child>
+                  <button
+                    type="button"
+                    :aria-label="`${t('inbox.assignee')}: ${assigneeFilterLabel}`"
+                    class="flex min-w-0 items-center gap-1 rounded-md px-1.5 py-1.5 hover:bg-muted"
+                    :class="filters.assignee !== 'anyone' && 'font-semibold text-primary'"
+                  >
+                    <Icon name="lucide:user-round" size="12" class="shrink-0" />
+                    <span class="truncate">{{ assigneeFilterLabel }}</span>
+                    <Icon name="lucide:chevron-down" size="12" class="shrink-0" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" class="w-52">
+                  <DropdownMenuLabel>{{ t('inbox.assignee') }}</DropdownMenuLabel>
+                  <FilterOptionItem :selected="filters.assignee === 'anyone'" @select="filters.assignee = 'anyone'">
+                    {{ t('inbox.anyAssignee') }}
+                  </FilterOptionItem>
+                  <FilterOptionItem :selected="filters.assignee === 'unassigned'" @select="filters.assignee = 'unassigned'">
+                    {{ t('inbox.unassigned') }}
+                  </FilterOptionItem>
+                  <DropdownMenuSeparator />
+                  <FilterOptionItem
+                    v-for="member in members"
+                    :key="member.id"
+                    :selected="filters.assignee === member.id"
+                    @select="filters.assignee = member.id"
+                  >
+                    <span class="flex items-center gap-2">
+                      <UserAvatar :author="{ ...member, isAnonymous: false }" :size="5" />
+                      {{
+                        member.id === currentUserId
+                          ? t('inbox.youSuffix', { name: member.name || t('widget.messageStaff') })
+                          : member.name || t('widget.messageStaff')
+                      }}
+                    </span>
+                  </FilterOptionItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+
+              <DropdownMenu>
+                <DropdownMenuTrigger as-child>
+                  <button
+                    type="button"
+                    :aria-label="`${t('inbox.sortBy')}: ${t(`inbox.sorts.${activeSort}`)}`"
+                    class="flex items-center gap-1 rounded-md px-1.5 py-1.5 hover:bg-muted"
+                  >
+                    <span class="truncate">{{ t(`inbox.sorts.${activeSort}`) }}</span>
+                    <Icon name="lucide:chevron-down" size="12" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuLabel>{{ t('inbox.sortBy') }}</DropdownMenuLabel>
+                  <FilterOptionItem
+                    v-for="field in sortOptions"
+                    :key="field"
+                    :selected="activeSort === field"
+                    @select="activeSort = field"
+                  >
+                    {{ t(`inbox.sorts.${field}`) }}
+                  </FilterOptionItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </template>
           </div>
         </div>
+
         <div class="min-h-0 flex-1 overflow-y-auto">
-          <div v-if="loading && !rows.length" role="status" class="flex items-center justify-center py-16">
+          <div v-if="loading && !(isMentions ? mentionRows.length : rows.length)" role="status" class="flex items-center justify-center py-16">
             <div class="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
             <span class="sr-only">{{ t('inbox.loading') }}</span>
           </div>
-          <div v-else-if="!rows.length && !error" class="flex flex-col items-center justify-center px-5 py-16 text-center text-muted-foreground">
-            <Icon :name="filters.q.trim() ? 'lucide:search-x' : 'lucide:inbox'" size="48" class="mb-4 opacity-50" />
-            <p class="text-lg font-medium">{{ t('inbox.empty') }}</p>
-            <p v-if="hasFilters" class="mt-1 text-sm">{{ t(filters.q.trim() ? 'dashboard.feedback.searchNoMatchHint' : 'dashboard.feedback.noResultsHint') }}</p>
-            <button v-if="hasFilters" type="button" class="mt-4 h-8 rounded-lg border border-border px-3 text-xs font-bold transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" @click="resetFilters">{{ t('inbox.clearFilters') }}</button>
-          </div>
-          <button v-for="row in rows" :key="row.id" class="flex w-full items-center gap-3 border-b border-l-2 px-4 py-3.5 text-left transition-colors hover:bg-secondary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" :class="selected === row.id ? 'border-l-primary bg-primary/5' : 'border-l-transparent'" :aria-current="selected === row.id ? 'true' : undefined" :aria-label="`${authorName(row.customer)}: ${row.previewText || row.title || t('inbox.title')}`" :title="row.previewText || row.title || undefined" data-inbox-conversation @click="select(row.id)">
-            <UserAvatar :author="row.customer" :size="9" />
-            <div class="min-w-0 flex-1">
-              <div class="flex min-w-0 items-center gap-2">
-                <span class="min-w-0 flex-1 truncate text-[13px] leading-5" :class="isUnread(row.id) ? 'font-bold' : 'font-medium'" data-inbox-preview>{{ row.previewText || row.title || t('inbox.title') }}</span>
-                <time class="shrink-0 text-[10px] text-muted-foreground" :datetime="row.lastMessageAt">{{ time(row.lastMessageAt) }}</time>
-                <span class="inline-flex size-2 shrink-0" data-inbox-unread-slot>
-                  <span v-if="isUnread(row.id)" class="size-2 rounded-full bg-primary" role="img" :aria-label="t('inbox.unread')" data-inbox-unread />
-                </span>
+
+          <template v-else-if="isMentions">
+            <div v-if="!mentionRows.length && !error" class="flex flex-col items-center px-6 py-16 text-center text-muted-foreground">
+              <Icon name="lucide:at-sign" size="40" class="mb-4 opacity-50" />
+              <p class="font-medium text-foreground">
+                {{ mentionFilter === 'unread' ? t('inbox.mentionsEmptyUnread') : t('inbox.mentionsEmpty') }}
+              </p>
+              <p class="mt-1 text-xs leading-relaxed">{{ t('inbox.mentionsEmptyHint') }}</p>
+            </div>
+            <button
+              v-for="item in mentionRows"
+              :key="item.mentionId"
+              type="button"
+              class="flex w-full items-start gap-3 border-b border-l-2 px-4 py-3.5 text-left transition-colors hover:bg-secondary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              :class="selected === item.conversation.id ? 'border-l-primary bg-primary/5' : 'border-l-transparent'"
+              @click="select(item.conversation.id, item.itemId)"
+            >
+              <UserAvatar :author="{ ...item.author, isAnonymous: false }" :size="9" />
+              <div class="min-w-0 flex-1">
+                <div class="flex min-w-0 items-center gap-2">
+                  <span class="min-w-0 flex-1 truncate text-[13px] leading-5" :class="item.readAt ? 'font-medium' : 'font-bold'">
+                    {{ t('inbox.mentionedYouTitle', { name: item.author.name || t('widget.messageStaff') }) }}
+                  </span>
+                  <time class="shrink-0 text-[10px] text-muted-foreground" :datetime="item.createdAt">
+                    {{ time(item.createdAt) }}
+                  </time>
+                  <span class="inline-flex size-2 shrink-0">
+                    <span v-if="!item.readAt" class="size-2 rounded-full bg-primary" role="img" :aria-label="t('inbox.unread')" />
+                  </span>
+                </div>
+                <p class="mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground">{{ item.noteText }}</p>
+                <p class="mt-1.5 flex min-w-0 items-center gap-1 text-[10px] text-muted-foreground">
+                  <Icon name="lucide:message-square" size="11" class="shrink-0" />
+                  <span class="truncate">{{ item.conversation.title || t('inbox.title') }} · {{ authorName(item.customer) }}</span>
+                </p>
               </div>
-              <div class="mt-1.5 flex items-center gap-2" data-inbox-labels>
-                <InboxStatusBadge :status="row.status" />
-                <span v-if="row.priority === 'high'" class="inline-flex shrink-0 items-center text-primary" role="img" :aria-label="t('inbox.high')" :title="t('inbox.high')" data-inbox-priority>
-                  <Icon name="lucide:flag" mode="svg" size="14" class="[&_path]:fill-current" aria-hidden="true" />
-                </span>
+            </button>
+            <Button v-if="mentionNextCursor" variant="ghost" class="w-full text-xs" :disabled="loading" @click="refreshList(true)">
+              {{ t('inbox.loadMore') }}
+            </Button>
+          </template>
+
+          <template v-else>
+            <div v-if="!rows.length && !error" class="flex flex-col items-center justify-center px-5 py-16 text-center text-muted-foreground">
+              <Icon :name="filters.q.trim() ? 'lucide:search-x' : 'lucide:inbox'" size="44" class="mb-4 opacity-50" />
+              <p class="text-base font-medium text-foreground">{{ t('inbox.empty') }}</p>
+              <p v-if="hasFilters" class="mt-1 text-xs">
+                {{ t(filters.q.trim() ? 'dashboard.feedback.searchNoMatchHint' : 'dashboard.feedback.noResultsHint') }}
+              </p>
+              <button
+                v-if="hasFilters"
+                type="button"
+                class="mt-4 h-8 rounded-lg border border-border px-3 text-xs font-bold transition-colors hover:border-primary hover:text-primary"
+                @click="resetFilters"
+              >
+                {{ t('inbox.clearFilters') }}
+              </button>
+            </div>
+
+            <div
+              v-for="row in rows"
+              :key="row.id"
+              role="button"
+              tabindex="0"
+              class="group flex w-full cursor-pointer items-center gap-3 border-b border-l-2 px-4 py-3.5 text-left transition-colors hover:bg-secondary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              :class="selected === row.id ? 'border-l-primary bg-primary/5' : 'border-l-transparent'"
+              :aria-current="selected === row.id ? 'true' : undefined"
+              :aria-label="`${authorName(row.customer)}: ${row.previewText || row.title || t('inbox.title')}`"
+              data-inbox-conversation
+              @click="select(row.id)"
+              @contextmenu.prevent="rowMenus.get(row.id)?.openMenu()"
+              @keydown.enter.self="select(row.id)"
+              @keydown.space.self.prevent="select(row.id)"
+            >
+              <div class="relative grid size-9 shrink-0 place-items-center" @click.stop>
+                <div class="group-hover:!hidden group-focus-within:!hidden" :class="selecting && '!hidden'">
+                  <UserAvatar :author="row.customer" :size="9" />
+                </div>
+                <button
+                  type="button"
+                  role="checkbox"
+                  :aria-checked="checkedIds.has(row.id)"
+                  :aria-label="row.title || t('inbox.title')"
+                  class="hidden size-5 place-items-center rounded-[5px] border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:!grid group-focus-within:!grid"
+                  :class="[
+                    selecting && '!grid',
+                    checkedIds.has(row.id)
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'border-muted-foreground/45 bg-card hover:border-primary/70',
+                  ]"
+                  @click.stop="toggleCheck(row.id)"
+                >
+                  <Icon v-if="checkedIds.has(row.id)" name="lucide:check" size="12" />
+                </button>
+              </div>
+              <div class="min-w-0 flex-1">
+                <div class="flex min-w-0 items-center gap-2">
+                  <span
+                    class="min-w-0 flex-1 truncate text-[13px] leading-5"
+                    :class="isUnread(row.id) ? 'font-bold' : 'font-medium'"
+                    data-inbox-preview
+                  >
+                    {{ row.previewText || row.title || t('inbox.title') }}
+                  </span>
+                  <InboxRowMenu
+                    :ref="(el) => setRowMenuRef(row.id, el)"
+                    :conversation="row"
+                    :members="members"
+                    :current-user-id="currentUserId"
+                    :can-reassign="canReassign"
+                    :snooze-choices="snoozeChoices"
+                    :time-label="time(row.staffActivityAt || row.lastMessageAt)"
+                    :datetime="row.staffActivityAt || row.lastMessageAt"
+                    :unread="isUnread(row.id)"
+                    @assign="
+                      executeRowAction(row, 'assign', {
+                        assigneeUserId: $event,
+                        ...(!row.assignee && $event === currentUserId ? { expectedAssigneeUserId: null } : {}),
+                      })
+                    "
+                    @takeover="executeRowAction(row, 'takeover')"
+                    @snooze="executeRowAction(row, 'snooze', { wakeAt: wakeTime($event), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })"
+                    @resume="executeRowAction(row, 'resume')"
+                    @priority="executeRowAction(row, 'set_priority', { priority: $event })"
+                    @close="closeRowConversation(row)"
+                    @mention="startMentionOnConversation(row.id, $event)"
+                    @handoff="handOffConversation(row)"
+                  />
+                </div>
+                <div class="mt-1.5 flex min-w-0 items-center gap-2" data-inbox-labels>
+                  <InboxStatusBadge :status="row.status" />
+                  <span
+                    v-if="queue === 'unassigned' && row.waitingSince"
+                    class="inline-flex items-center gap-1 text-[10px] text-muted-foreground"
+                  >
+                    <Icon name="lucide:hourglass" size="11" />{{ t('inbox.waiting', { duration: waitLabel(row.waitingSince) }) }}
+                  </span>
+                  <span
+                    v-if="queue === 'mine' || queue === 'all'"
+                    class="inline-flex min-w-0 items-center gap-1 truncate text-[10px] text-muted-foreground"
+                  >
+                    <Icon v-if="row.status === 'ai_handling'" name="lucide:bot" size="11" />
+                    <UserAvatar v-else-if="row.assignee" :author="{ ...row.assignee, isAnonymous: false }" :size="4" />
+                    <Icon v-else name="lucide:user-round" size="11" />
+                    {{
+                      row.status === 'ai_handling'
+                        ? t('inbox.aiAgent')
+                        : row.assignee
+                          ? row.assignee.id === currentUserId
+                            ? t('inbox.you')
+                            : row.assignee.name || t('widget.messageStaff')
+                          : t('inbox.unassigned')
+                    }}
+                  </span>
+                  <span class="ml-auto flex shrink-0 items-center gap-1.5">
+                    <Icon
+                      v-if="row.hasUnreadMention || hasUnreadMention(row.id)"
+                      name="lucide:at-sign"
+                      size="13"
+                      class="text-primary"
+                      :title="t('inbox.mentionedYou')"
+                      :aria-label="t('inbox.mentionedYou')"
+                    />
+                    <Icon
+                      v-if="row.priority === 'high'"
+                      name="lucide:flag"
+                      mode="svg"
+                      size="14"
+                      class="text-primary [&_path]:fill-current"
+                      :aria-label="t('inbox.high')"
+                      data-inbox-priority
+                    />
+                  </span>
+                </div>
               </div>
             </div>
-          </button>
-          <Button v-if="nextCursor" variant="ghost" class="w-full text-xs" :disabled="loading" @click="refreshList(true)">{{ t('inbox.loadMore') }}</Button>
+            <Button v-if="nextCursor" variant="ghost" class="w-full text-xs" :disabled="loading" @click="refreshList(true)">
+              {{ t('inbox.loadMore') }}
+            </Button>
+          </template>
         </div>
       </section>
+
       <div v-if="!selected" class="hidden flex-1 place-items-center bg-card p-10 md:grid">
         <div class="max-w-[460px] text-center">
-          <div class="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-secondary text-primary"><Icon name="lucide:messages-square" size="26" /></div>
+          <div class="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-secondary text-primary">
+            <Icon name="lucide:messages-square" size="26" />
+          </div>
           <p class="text-lg font-bold leading-[26px]">{{ t('inbox.title') }}</p>
           <p class="mt-2 text-sm leading-[22px] text-muted-foreground">{{ t('inbox.select') }}</p>
         </div>
       </div>
+
       <section v-else-if="detail" class="flex min-w-0 flex-1 flex-col" data-inbox-thread>
         <header class="flex h-14 shrink-0 items-center gap-2 border-b border-border bg-card px-3 sm:px-4">
-          <Button variant="ghost" size="icon" class="hover:bg-secondary/50 hover:text-foreground dark:hover:bg-secondary/50 size-8 shrink-0 md:hidden" :title="t('inbox.back')" :aria-label="t('inbox.back')" @click="clearSelection"><Icon name="lucide:arrow-left" size="16" /></Button>
-          <h2 class="min-w-0 flex-1 truncate font-heading text-sm font-semibold" :title="detail.conversation.title || t('inbox.title')">{{ detail.conversation.title || t('inbox.title') }}</h2>
-          <span tabindex="0" :title="statusHint" :aria-label="statusHint"><InboxStatusBadge :status="detail.conversation.status" /></span>
-          <DropdownMenu v-if="canReply">
-            <DropdownMenuTrigger as-child><Button variant="ghost" size="icon" class="hover:bg-secondary/50 hover:text-foreground dark:hover:bg-secondary/50 size-8 shrink-0 text-muted-foreground" :disabled="activeAction !== null" :title="t('inbox.snooze')" :aria-label="t('inbox.snooze')"><Icon name="lucide:clock" size="16" /></Button></DropdownMenuTrigger>
+          <Button
+            variant="ghost"
+            size="icon"
+            class="size-8 shrink-0 text-muted-foreground hover:bg-secondary/50 hover:text-foreground md:hidden"
+            :title="t('inbox.back')"
+            :aria-label="t('inbox.back')"
+            @click="clearSelection"
+          >
+            <Icon name="lucide:arrow-left" size="16" />
+          </Button>
+          <h2
+            class="min-w-0 flex-1 truncate font-heading text-sm font-semibold"
+            :title="detail.conversation.title || t('inbox.title')"
+          >
+            {{ detail.conversation.title || t('inbox.title') }}
+          </h2>
+          <span tabindex="0" :title="statusHint" :aria-label="statusHint">
+            <InboxStatusBadge :status="detail.conversation.status" />
+          </span>
+          <DropdownMenu v-if="detailCanSnooze">
+            <DropdownMenuTrigger as-child>
+              <Button
+                variant="ghost"
+                size="icon"
+                class="size-8 shrink-0 text-muted-foreground hover:bg-secondary/50 hover:text-foreground"
+                :disabled="activeAction !== null"
+                :title="t('inbox.snooze')"
+                :aria-label="t('inbox.snooze')"
+              >
+                <Icon name="lucide:clock" size="16" />
+              </Button>
+            </DropdownMenuTrigger>
             <DropdownMenuContent align="end" class="w-72">
               <DropdownMenuLabel class="text-xs">{{ t('inbox.snooze') }}</DropdownMenuLabel>
-              <DropdownMenuItem v-for="choice in snoozeChoices" :key="choice" class="group flex justify-between gap-4 py-2 text-xs focus:text-foreground" @select="command('snooze', { wakeAt: wakeTime(choice), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })"><span>{{ t(`inbox.snoozeOptions.${choice}`) }}</span><span class="text-[10px] text-muted-foreground group-focus:text-foreground/80">{{ date(wakeTime(choice)) }}</span></DropdownMenuItem>
+              <DropdownMenuItem
+                v-for="choice in snoozeChoices"
+                :key="choice"
+                class="group flex justify-between gap-4 py-2 text-xs focus:text-foreground"
+                @select="command('snooze', { wakeAt: wakeTime(choice), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })"
+              >
+                <span>{{ t(`inbox.snoozeOptions.${choice}`) }}</span>
+                <span class="text-[10px] text-muted-foreground group-focus:text-foreground/80">{{ date(wakeTime(choice)) }}</span>
+              </DropdownMenuItem>
+              <template v-if="!detail.conversation.assignee">
+                <DropdownMenuSeparator />
+                <p class="px-2 py-1 text-[11px] text-muted-foreground">{{ t('inbox.snoozeAssignsToYou') }}</p>
+              </template>
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button v-if="detail.conversation.status === 'snoozed'" variant="ghost" size="icon" class="hover:bg-secondary/50 hover:text-foreground dark:hover:bg-secondary/50 size-8 shrink-0 text-muted-foreground" :disabled="activeAction !== null" :title="t('inbox.resume')" :aria-label="t('inbox.resume')" @click="command('resume')"><Icon name="lucide:play" size="16" /></Button>
-          <Button v-if="canClose" variant="ghost" size="icon" class="hover:bg-secondary/50 hover:text-foreground dark:hover:bg-secondary/50 size-8 shrink-0 text-muted-foreground" :disabled="activeAction !== null" :title="t('inbox.close')" :aria-label="t('inbox.close')" @click="closeConversation"><Icon name="lucide:check-check" size="17" /></Button>
-          <Button variant="ghost" size="icon" class="hover:bg-secondary/50 hover:text-foreground dark:hover:bg-secondary/50 size-8 shrink-0 text-muted-foreground" :class="(wide && showDetails) || drawer ? 'bg-primary/10 text-primary' : ''" :title="t((wide && showDetails) || drawer ? 'inbox.hideDetails' : 'inbox.showDetails')" :aria-label="t((wide && showDetails) || drawer ? 'inbox.hideDetails' : 'inbox.showDetails')" @click="wide ? showDetails = !showDetails : drawer = true"><Icon name="lucide:panel-right" size="16" /></Button>
+          <Button
+            v-if="detailManageable && detail.conversation.status === 'snoozed'"
+            variant="ghost"
+            size="icon"
+            class="size-8 shrink-0 text-muted-foreground hover:bg-secondary/50 hover:text-foreground"
+            :disabled="activeAction !== null"
+            :title="t('inbox.resume')"
+            :aria-label="t('inbox.resume')"
+            @click="command('resume')"
+          >
+            <Icon name="lucide:play" size="16" />
+          </Button>
+          <Button
+            v-if="detailCanClose"
+            variant="ghost"
+            size="icon"
+            class="size-8 shrink-0 text-muted-foreground hover:bg-secondary/50 hover:text-foreground"
+            :disabled="activeAction !== null"
+            :title="t('inbox.close')"
+            :aria-label="t('inbox.close')"
+            @click="closeConversation"
+          >
+            <Icon name="lucide:check-check" size="17" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            class="size-8 shrink-0 text-muted-foreground hover:bg-secondary/50 hover:text-foreground"
+            :class="(wide && showDetails) || drawer ? 'bg-primary/10 text-primary' : ''"
+            :title="t((wide && showDetails) || drawer ? 'inbox.hideDetails' : 'inbox.showDetails')"
+            :aria-label="t((wide && showDetails) || drawer ? 'inbox.hideDetails' : 'inbox.showDetails')"
+            @click="wide ? (showDetails = !showDetails) : (drawer = true)"
+          >
+            <Icon name="lucide:panel-right" size="16" />
+          </Button>
         </header>
-        <div ref="timeline" class="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-4 sm:p-5" data-inbox-timeline @scroll.passive="reportRead">
-          <div v-if="detail.nextBeforeSeq" class="text-center"><Button variant="ghost" size="sm" class="text-xs" @click="loadDetail(selected!, true)">{{ t('inbox.earlier') }}</Button></div>
+
+        <div
+          ref="timeline"
+          class="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-4 sm:p-5"
+          data-inbox-timeline
+          @scroll.passive="reportRead"
+        >
+          <div v-if="detail.nextBeforeSeq" class="text-center">
+            <Button variant="ghost" size="sm" class="text-xs" @click="loadDetail(selected!, true)">
+              {{ t('inbox.earlier') }}
+            </Button>
+          </div>
+
           <article v-for="item in visibleItems" :key="item.id" :data-inbox-message="item.id">
             <template v-if="item.authorType === 'system'">
-              <div v-if="item.content.parts.some(part => part.type === 'system_event' && part.kind === 'handoff' && !isSystemHandoffReason(part.reason))" class="flex items-start gap-2.5">
-                <div class="grid size-7 shrink-0 place-items-center rounded-full bg-primary/10 text-primary"><Icon name="lucide:bot" size="14" /></div>
+              <div
+                v-if="item.content.parts.some((part) => part.type === 'system_event' && part.kind === 'handoff' && !isSystemHandoffReason(part.reason))"
+                class="flex items-start gap-2.5"
+              >
+                <div class="grid size-7 shrink-0 place-items-center rounded-full bg-primary/10 text-primary">
+                  <Icon name="lucide:bot" size="14" />
+                </div>
                 <div class="min-w-0 max-w-[85%]">
-                  <div class="w-fit max-w-full rounded-xl rounded-tl-sm border border-border bg-secondary/50 px-3.5 py-2.5 text-[13px] font-normal leading-relaxed" dir="auto" data-handoff-message>{{ customerConfirmation(item.content) }}</div>
+                  <div
+                    class="w-fit max-w-full rounded-xl rounded-tl-sm border border-border bg-secondary/50 px-3.5 py-2.5 text-[13px] font-normal leading-relaxed"
+                    dir="auto"
+                    data-handoff-message
+                  >
+                    {{ customerConfirmation(item.content) }}
+                  </div>
                   <div class="mt-1.5 flex items-center gap-1 px-0.5 text-[10px] text-muted-foreground">
-                    <span class="font-semibold text-foreground dark:text-white">{{ t('widget.messageAI') }}</span><span aria-hidden="true">·</span><time :datetime="item.createdAt">{{ time(item.createdAt) }}</time>
+                    <span class="font-semibold text-foreground dark:text-white">{{ t('widget.messageAI') }}</span>
+                    <span aria-hidden="true">·</span>
+                    <time :datetime="item.createdAt">{{ time(item.createdAt) }}</time>
                   </div>
                 </div>
               </div>
               <template v-for="(part, index) in item.content.parts" :key="index">
-                <div v-if="part.type === 'system_event' && showSystemNotice(part)" class="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 py-1 text-center text-[11px] leading-relaxed text-muted-foreground">
+                <div
+                  v-if="part.type === 'system_event' && showSystemNotice(part)"
+                  class="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 py-1 text-center text-[11px] leading-relaxed text-muted-foreground"
+                >
                   <details v-if="part.kind === 'handoff' && part.rule" class="min-w-0 max-w-full">
-                    <summary class="cursor-pointer list-none underline decoration-dotted underline-offset-4">{{ handoffNotice(part) }}</summary>
-                    <p class="mt-2 max-w-prose whitespace-normal break-words text-left">{{ locale === 'zh' && part.rule.scenarioZh ? part.rule.scenarioZh : part.rule.scenario }}</p>
+                    <summary class="cursor-pointer list-none underline decoration-dotted underline-offset-4">
+                      {{ handoffNotice(part) }}
+                    </summary>
+                    <p class="mt-2 max-w-prose whitespace-normal break-words text-left">
+                      {{ locale === 'zh' && part.rule.scenarioZh ? part.rule.scenarioZh : part.rule.scenario }}
+                    </p>
                   </details>
                   <span v-else-if="part.kind === 'handoff'">{{ handoffNotice(part) }}</span>
-                  <span v-else-if="part.kind === 'takeover'">{{ t(item.author?.id && item.author.id === session?.user.id ? 'inbox.noticeTakeoverSelf' : 'inbox.noticeTakeover', { name: item.author?.name || t('widget.messageStaff') }) }}</span>
-                  <span v-else>{{ t(part.kind === 'snoozed' ? 'inbox.noticeSnoozed' : 'inbox.noticeClosed', { name: item.author?.name || t('widget.messageStaff'), time: date(part.dueAt ?? null) }) }}</span>
+                  <span v-else>{{ systemNoticeText(part, item.author) }}</span>
                   <time :datetime="item.createdAt" class="text-[10px] opacity-75">{{ time(item.createdAt) }}</time>
                 </div>
               </template>
             </template>
-            <div v-else class="flex items-start gap-2.5" :class="item.authorType === 'staff' ? 'flex-row-reverse' : ''">
-              <div v-if="item.authorType === 'agent'" class="grid size-7 shrink-0 place-items-center rounded-full bg-primary/10 text-primary"><Icon name="lucide:bot" size="14" /></div>
-              <UserAvatar v-else :author="item.author || (item.authorType === 'customer' ? detail.customer : null)" :size="6" />
+
+            <div
+              v-else-if="item.authorType === 'internal_note'"
+              class="flex flex-row-reverse items-start gap-2.5"
+              data-inbox-internal-note
+            >
+              <UserAvatar :author="item.author" :size="6" />
               <div class="min-w-0 max-w-[85%]">
-                <div class="w-fit max-w-full rounded-xl border border-border px-3.5 py-2.5 text-[13px] leading-relaxed" :class="item.authorType === 'staff' ? 'ml-auto rounded-tr-sm bg-primary/5' : item.authorType === 'agent' ? 'rounded-tl-sm bg-secondary/50' : 'rounded-tl-sm bg-card'">
-                  <WidgetEmbedParts :content="item.content" :plain-text="item.authorType !== 'agent'" @feedback="openFeedback($event)" @article="openArticle" />
-                </div>
-                <div class="mt-1.5 flex items-center gap-1 px-0.5 text-[10px] text-muted-foreground" :class="item.authorType === 'staff' ? 'justify-end' : ''">
-                  <span class="truncate font-semibold text-foreground dark:text-white">{{ item.authorType === 'agent' ? t('inbox.ai') : item.authorType === 'staff' ? (item.author?.name ? t('widget.messageStaffNamed', { name: item.author.name }) : t('widget.messageStaff')) : authorName(item.author || detail.customer) }}</span><span aria-hidden="true">·</span><time class="shrink-0" :datetime="item.createdAt">{{ time(item.createdAt) }}</time>
+                <div
+                  class="ml-auto w-fit max-w-full rounded-lg border border-amber-300/75 bg-amber-50 px-3.5 py-3 text-amber-950 transition-colors dark:border-amber-800/70 dark:bg-amber-950/70 dark:text-amber-100"
+                  :class="highlightItemId === item.id && 'inbox-mention-flash'"
+                >
+                  <div class="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
+                    <span class="inline-flex items-center gap-1.5">
+                      <b>{{ t('inbox.internalNote') }}</b>
+                      <span aria-hidden="true">·</span>
+                      <span>{{ item.author?.name || t('widget.messageStaff') }}</span>
+                      <span aria-hidden="true">·</span>
+                      <time :datetime="item.createdAt">{{ time(item.createdAt) }}</time>
+                    </span>
+                    <span
+                      v-if="noteMentionsOf(item.content).some((m) => m.userId === currentUserId)"
+                      class="ml-auto inline-flex items-center rounded-full bg-primary/10 px-2 py-0.5 font-semibold text-primary"
+                    >
+                      {{ t('inbox.mentionedYou') }}
+                    </span>
+                    <Button
+                      v-if="noteMentionsOf(item.content).some((m) => m.userId === currentUserId) && detailCanQuickClaim"
+                      size="sm"
+                      class="h-6 gap-1 px-2 text-[11px]"
+                      :disabled="busy"
+                      @click="command('assign', { assigneeUserId: currentUserId, expectedAssigneeUserId: null })"
+                    >
+                      <Icon name="lucide:user-round-check" size="12" />{{ t('inbox.assignToMe') }}
+                    </Button>
+                  </div>
+                  <p class="whitespace-pre-wrap break-words text-[13px] leading-relaxed">
+                    <template v-for="(seg, idx) in noteSegments(item.content)" :key="idx">
+                      <span
+                        v-if="seg.mention"
+                        class="rounded px-1 font-semibold"
+                        :class="seg.mention.userId === currentUserId ? 'bg-primary/15 text-primary' : 'bg-amber-200/75 dark:bg-amber-800'"
+                      >
+                        {{ seg.text }}
+                      </span>
+                      <template v-else>{{ seg.text }}</template>
+                    </template>
+                  </p>
                 </div>
               </div>
             </div>
-            <div v-if="emailResults[item.id]?.status === 'failed'" role="status" class="mt-3 flex flex-wrap items-center justify-center gap-2 text-center text-[11px] text-muted-foreground">
+
+            <div v-else class="flex items-start gap-2.5" :class="item.authorType === 'staff' ? 'flex-row-reverse' : ''">
+              <div
+                v-if="item.authorType === 'agent'"
+                class="grid size-7 shrink-0 place-items-center rounded-full bg-primary/10 text-primary"
+              >
+                <Icon name="lucide:bot" size="14" />
+              </div>
+              <UserAvatar v-else :author="item.author || (item.authorType === 'customer' ? detail.customer : null)" :size="6" />
+              <div class="min-w-0 max-w-[85%]">
+                <div
+                  class="w-fit max-w-full rounded-xl border border-border px-3.5 py-2.5 text-[13px] leading-relaxed"
+                  :class="
+                    item.authorType === 'staff'
+                      ? 'ml-auto rounded-tr-sm bg-primary/5'
+                      : item.authorType === 'agent'
+                        ? 'rounded-tl-sm bg-secondary/50'
+                        : 'rounded-tl-sm bg-card'
+                  "
+                >
+                  <WidgetEmbedParts
+                    :content="item.content"
+                    :plain-text="item.authorType !== 'agent'"
+                    @feedback="openFeedback($event)"
+                    @article="openArticle"
+                  />
+                </div>
+                <div
+                  class="mt-1.5 flex items-center gap-1 px-0.5 text-[10px] text-muted-foreground"
+                  :class="item.authorType === 'staff' ? 'justify-end' : ''"
+                >
+                  <span class="truncate font-semibold text-foreground dark:text-white">
+                    {{
+                      item.authorType === 'agent'
+                        ? t('inbox.ai')
+                        : item.authorType === 'staff'
+                          ? item.author?.name
+                            ? t('widget.messageStaffNamed', { name: item.author.name })
+                            : t('widget.messageStaff')
+                          : authorName(item.author || detail.customer)
+                    }}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <time class="shrink-0" :datetime="item.createdAt">{{ time(item.createdAt) }}</time>
+                </div>
+              </div>
+            </div>
+
+            <div
+              v-if="emailResults[item.id]?.status === 'failed'"
+              role="status"
+              class="mt-3 flex flex-wrap items-center justify-center gap-2 text-center text-[11px] text-muted-foreground"
+            >
               <Icon name="lucide:mail" size="12" />
               <span>{{ emailSending[item.id] ? t('inbox.emailSending') : t('inbox.emailFailed') }}</span>
-              <button v-if="emailResults[item.id]!.canRetry" class="rounded-sm font-semibold text-primary underline underline-offset-4 hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" @click="retryEmail(item.id)">{{ t('inbox.retryEmail') }}</button>
+              <button
+                v-if="emailResults[item.id]!.canRetry"
+                class="rounded-sm font-semibold text-primary underline underline-offset-4 hover:opacity-80"
+                @click="retryEmail(item.id)"
+              >
+                {{ t('inbox.retryEmail') }}
+              </button>
             </div>
           </article>
         </div>
-        <form v-if="canReply || isAiHandling" class="shrink-0 border-t border-border bg-card p-3 sm:p-4" @submit.prevent="canReply && sendable && !uploading && command('reply')">
-          <div class="overflow-hidden rounded-lg border border-border bg-card transition-shadow has-[textarea:focus]:border-primary has-[textarea:focus]:ring-[3px] has-[textarea:focus]:ring-primary/15">
-            <div class="flex items-center gap-1.5 px-3 pt-2.5 text-[11px] font-semibold text-foreground"><Icon name="lucide:message-square" size="13" />{{ t('inbox.replyToCustomer') }}</div>
-            <p v-if="isAiHandling" id="inbox-reply-unavailable" class="px-3 pt-1.5 text-xs text-muted-foreground">{{ t('inbox.aiReplyUnavailable') }}</p>
-            <div class="relative">
-              <textarea ref="replyInput" v-model="draft" :disabled="!canReply || sending" :placeholder="t('inbox.replyPlaceholder')" :aria-label="t('inbox.replyPlaceholder')" :aria-describedby="isAiHandling ? 'inbox-reply-unavailable' : undefined" maxlength="4000" rows="3" class="block max-h-32 min-h-16 w-full resize-none bg-transparent px-3 py-2 text-sm leading-relaxed outline-none disabled:cursor-not-allowed disabled:opacity-50" @keydown.enter.exact="sendKey" @paste="pasteImages" />
-              <!-- Mouse only: keyboard users reach the takeover button next in order. -->
-              <div v-if="isAiHandling" class="absolute inset-0 cursor-default" aria-hidden="true" data-inbox-reply-locked @click="pointToTakeover" />
-            </div>
-            <div v-if="images.length || uploading" class="flex gap-2 overflow-x-auto px-3 pb-2">
-              <div v-for="(image, index) in images" :key="image.key" class="relative size-14 shrink-0 overflow-hidden rounded-md border border-border [&_img]:size-14 [&_img]:object-cover"><WidgetEmbedImage :storage-key="image.key" /><Button type="button" variant="secondary" size="icon" class="absolute right-0 top-0 size-5" :disabled="!canReply || sending" :title="t('inbox.removeImage')" :aria-label="t('inbox.removeImage')" @click="draftImages[selected!]!.splice(index, 1)"><Icon name="lucide:x" size="12" /></Button></div>
-              <div v-if="uploading" class="grid size-14 shrink-0 place-items-center rounded-md border border-border"><Icon name="lucide:loader-2" size="16" class="animate-spin text-muted-foreground" /></div>
-            </div>
-            <div class="flex items-center justify-between gap-2 px-2 pb-2">
-              <input ref="fileInput" type="file" accept="image/*" multiple class="hidden" :disabled="!canReply || sending || uploading" @change="pickFiles">
-              <Button type="button" variant="ghost" size="icon" class="hover:bg-secondary/50 hover:text-foreground dark:hover:bg-secondary/50 size-8 text-muted-foreground" :disabled="!canReply || sending || uploading" :title="t('widget.attachImage')" :aria-label="t('widget.attachImage')" @click="fileInput?.click()"><Icon name="lucide:image" size="16" /></Button>
-              <div class="flex items-center gap-2">
-                <span v-if="canReply" class="hidden whitespace-nowrap text-[10px] text-muted-foreground lg:inline">Enter</span>
-                <div class="inline-flex w-56 shrink-0 items-stretch rounded-md" :class="[canReply && (sending || uploading || !sendable) ? 'opacity-50' : '', takeoverPulse && 'inbox-takeover-pulse']" data-inbox-send @animationend="takeoverPulse = false">
-                  <Button v-if="isAiHandling" ref="takeoverButton" type="button" variant="default" size="sm" class="h-9 min-w-0 flex-1 gap-1.5 text-xs" :disabled="busy || takeoverPending" :aria-busy="activeAction === 'takeover' || takeoverPending" @click="command('takeover')"><Icon :name="activeAction === 'takeover' || takeoverPending ? 'lucide:loader-2' : 'lucide:message-square-reply'" size="14" :class="activeAction === 'takeover' || takeoverPending ? 'animate-spin' : ''" />{{ t(takeoverPending ? 'inbox.takeoverWaiting' : 'inbox.takeover') }}</Button>
-                  <Button v-else type="submit" variant="default" size="sm" class="h-9 min-w-0 flex-1 gap-1.5 rounded-r-none text-xs disabled:opacity-100" :disabled="!canReply || sending || uploading || !sendable"><Icon :name="sending ? 'lucide:loader-2' : 'lucide:send'" size="14" :class="sending ? 'animate-spin' : ''" />{{ t(deliveryMode === 'immediate' ? 'inbox.deliveryImmediate' : 'inbox.deliveryAuto') }}</Button>
-                  <DropdownMenu v-if="canReply">
-                    <DropdownMenuTrigger as-child>
-                      <Button type="button" variant="default" size="sm" class="h-9 w-8 rounded-l-none border-l border-primary-foreground/25 px-0 disabled:opacity-100" :disabled="!canReply || sending || uploading" :title="t('inbox.deliveryMode')" :aria-label="t('inbox.deliveryMode')"><Icon name="lucide:chevron-down" size="14" /></Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent side="top" align="end" class="w-56 max-w-[calc(100vw-2rem)]">
-                      <FilterOptionItem :selected="deliveryMode === 'auto'" :description="t('inbox.deliveryAutoDescription')" :text-value="t('inbox.deliveryAuto')" class="py-2.5" @select="deliveryMode = 'auto'">{{ t('inbox.deliveryAuto') }}</FilterOptionItem>
-                      <FilterOptionItem :selected="deliveryMode === 'immediate'" :description="t('inbox.deliveryImmediateDescription')" :text-value="t('inbox.deliveryImmediate')" class="py-2.5" @select="deliveryMode = 'immediate'">{{ t('inbox.deliveryImmediate') }}</FilterOptionItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </div>
-              </div>
-            </div>
-          </div>
-        </form>
+
+        <InboxComposer
+          v-if="detail.conversation.status !== 'closed'"
+          ref="composerRef"
+          :conversation="detail.conversation"
+          :members="members"
+          :current-user-id="currentUserId"
+          :can-reassign="canReassign"
+          :reply-draft="replyDraft"
+          :note-draft="noteDraft"
+          :mode="activeComposerMode"
+          :images="images"
+          :uploading="uploading"
+          :sending="sending"
+          :note-sending="noteSending"
+          :busy="busy"
+          :active-action="activeAction"
+          :delivery-mode="deliveryMode"
+          :snoozed-time-label="date(detail.conversation.stateDueAt)"
+          :takeover-pulse="takeoverPulse"
+          @update:reply-draft="replyDraft = $event"
+          @update:note-draft="noteDraft = $event"
+          @update:mode="activeComposerMode = $event"
+          @update:delivery-mode="deliveryMode = $event"
+          @send-reply="command('reply')"
+          @send-note="sendInternalNote"
+          @takeover="command('takeover')"
+          @takeover-assignee="command('takeover_assignee')"
+          @upload-files="uploadFiles"
+          @remove-image="draftImages[selected!]?.splice($event, 1)"
+          @point-takeover="pointToTakeover"
+          @pulse-end="takeoverPulse = false"
+        />
       </section>
+
       <div v-else role="status" class="flex flex-1 items-center justify-center bg-card py-16">
         <div class="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
         <span class="sr-only">{{ t('inbox.loading') }}</span>
       </div>
-      <aside v-if="detail && wide && showDetails" class="w-64 shrink-0 overflow-y-auto border-l border-border bg-card 2xl:w-72" data-inbox-details>
-        <InboxCustomerDetails :customer="detail.customer" :conversation="detail.conversation" :feedbacks="feedbacks" :busy="activeAction === 'set_priority'" :has-more="feedbacks.length < feedbackTotal" @priority="command('set_priority', { priority: $event })" @feedback="openFeedback($event)" @more="loadFeedback(true)" />
+
+      <aside
+        v-if="detail && wide && showDetails"
+        class="w-64 shrink-0 overflow-y-auto border-l border-border bg-card 2xl:w-72"
+        data-inbox-details
+      >
+        <InboxCustomerDetails
+          :customer="detail.customer"
+          :conversation="detail.conversation"
+          :members="members"
+          :current-user-id="currentUserId"
+          :can-reassign="canReassign"
+          :can-manage="detailManageable"
+          :feedbacks="feedbacks"
+          :busy="busy"
+          :has-more="feedbacks.length < feedbackTotal"
+          @assign="command('assign', { assigneeUserId: $event, ...(!detail.conversation.assignee && $event === currentUserId ? { expectedAssigneeUserId: null } : {}) })"
+          @takeover="command('takeover')"
+          @resume="command('resume')"
+          @mention="startMentionOnConversation(detail.conversation.id, $event)"
+          @handoff="handOffConversation(detail.conversation)"
+          @priority="command('set_priority', { priority: $event })"
+          @feedback="openFeedback($event)"
+          @more="loadFeedback(true)"
+        />
       </aside>
     </div>
+
     <PostDetailModal v-model:open="feedbackOpen" :slug="feedbackSlug" @updated="loadFeedback()" />
-    <Sheet v-model:open="drawer"><SheetContent side="right" class="overflow-y-auto p-0"><SheetTitle class="sr-only">{{ t('inbox.customerDetails') }}</SheetTitle><SheetDescription class="sr-only">{{ t('inbox.customer') }}</SheetDescription><InboxCustomerDetails v-if="detail" :customer="detail.customer" :conversation="detail.conversation" :feedbacks="feedbacks" :busy="activeAction === 'set_priority'" :has-more="feedbacks.length < feedbackTotal" @priority="command('set_priority', { priority: $event })" @feedback="openFeedback($event); drawer = false" @more="loadFeedback(true)" /></SheetContent></Sheet>
+    <Sheet v-model:open="drawer">
+      <SheetContent side="right" class="overflow-y-auto p-0">
+        <SheetTitle class="sr-only">{{ t('inbox.customerDetails') }}</SheetTitle>
+        <SheetDescription class="sr-only">{{ t('inbox.customer') }}</SheetDescription>
+        <InboxCustomerDetails
+          v-if="detail"
+          :customer="detail.customer"
+          :conversation="detail.conversation"
+          :members="members"
+          :current-user-id="currentUserId"
+          :can-reassign="canReassign"
+          :can-manage="detailManageable"
+          :feedbacks="feedbacks"
+          :busy="busy"
+          :has-more="feedbacks.length < feedbackTotal"
+          @assign="command('assign', { assigneeUserId: $event, ...(!detail.conversation.assignee && $event === currentUserId ? { expectedAssigneeUserId: null } : {}) })"
+          @takeover="command('takeover')"
+          @resume="command('resume')"
+          @mention="drawer = false; startMentionOnConversation(detail.conversation.id, $event)"
+          @handoff="drawer = false; handOffConversation(detail.conversation)"
+          @priority="command('set_priority', { priority: $event })"
+          @feedback="openFeedback($event); drawer = false"
+          @more="loadFeedback(true)"
+        />
+      </SheetContent>
+    </Sheet>
   </div>
 </template>
 
 <style scoped>
-/* One emphasis pulse on the takeover button, then back to none. The gap in card
-   colour keeps the ring apart from the primary-coloured button. */
-.inbox-takeover-pulse { animation: inbox-takeover-pulse 1.2s ease-in-out; }
-@keyframes inbox-takeover-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 var(--card), 0 0 0 0 color-mix(in oklab, var(--primary) 0%, transparent); }
-  20%, 45% { box-shadow: 0 0 0 2px var(--card), 0 0 0 5px color-mix(in oklab, var(--primary) 55%, transparent); }
+.inbox-mention-flash { animation: inbox-mention-flash 2s ease-out; }
+@keyframes inbox-mention-flash {
+  0%, 35% { background-color: rgb(254 243 199); border-color: rgb(245 158 11); }
+  100% { background-color: rgb(255 251 235); border-color: rgb(252 211 77 / 0.75); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .inbox-takeover-pulse { animation-duration: 0.01s; }
+  .inbox-mention-flash { animation-duration: 0.01s; }
 }
 </style>

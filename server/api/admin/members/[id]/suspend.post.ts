@@ -13,7 +13,7 @@ export default defineEventHandler(async (event) => {
   const { orgId, session } = await requireOrgPermission(event, { member: ['update'] })
   const id = getRouterParam(event, 'id')!
 
-  return useDB().transaction(async (tx) => {
+  const suspended = await useDB().transaction(async (tx) => {
     // Locking every member row serializes concurrent suspensions, so two of
     // them cannot each leave the other as the last active owner.
     const rows = await tx
@@ -25,7 +25,7 @@ export default defineEventHandler(async (event) => {
     if (!target) {
       throw createError({ statusCode: 404, message: 'Member not found' })
     }
-    if (target.suspendedAt) return { id, suspendedAt: target.suspendedAt }
+    if (target.suspendedAt) return { id, userId: target.userId, suspendedAt: target.suspendedAt, changed: false }
     if (target.userId === session.user.id) {
       throw createError({ statusCode: 400, message: 'You cannot suspend yourself', data: { code: 'cannot_suspend_self' } })
     }
@@ -41,6 +41,16 @@ export default defineEventHandler(async (event) => {
     const [updated] = await tx.update(member).set({ suspendedAt: new Date(), suspendedReason: 'manual' })
       .where(and(eq(member.id, id), eq(member.organizationId, orgId)))
       .returning({ suspendedAt: member.suspendedAt })
-    return { id, suspendedAt: updated!.suspendedAt }
+    return { id, userId: target.userId, suspendedAt: updated!.suspendedAt, changed: true }
   })
+
+  if (suspended.changed) {
+    await useNitroApp().hooks.callHook('feedlog:member:after-suspend', {
+      orgId,
+      userIds: [suspended.userId],
+      event,
+    })
+  }
+
+  return { id: suspended.id, suspendedAt: suspended.suspendedAt }
 })

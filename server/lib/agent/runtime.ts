@@ -51,8 +51,8 @@ export async function withAgentRuntime<T>(event: H3Event, action: () => Promise<
   }
 }
 
-export function agentError(statusCode: number, code: string, message: string): never {
-  throw createError({ statusCode, message, data: { code } })
+export function agentError(statusCode: number, code: string, message: string, extra?: Record<string, unknown>): never {
+  throw createError({ statusCode, message, data: { code, ...extra } })
 }
 export async function widgetActor(event: H3Event) {
   const { session, orgId } = await requireAuthInOrg(event)
@@ -83,19 +83,22 @@ export async function lockConversation(client: PoolClient, id: string, actor: Ac
   if (!row) agentError(404, 'conversation_not_found', 'Conversation not found')
   return row
 }
-export async function appendItem(client: PoolClient, input: { id: string; conversationId: string; author: 'customer' | 'agent' | 'staff' | 'system'; userId?: string; content: Content; context?: PageContext | null; runId?: string; requestHash?: string }) {
+export async function appendItem(client: PoolClient, input: { id: string; conversationId: string; author: 'customer' | 'agent' | 'staff' | 'internal_note' | 'system'; userId?: string; content: Content; context?: PageContext | null; runId?: string; requestHash?: string }) {
   const preview = stripMarkdown(input.content.parts.map(part => part.type === 'text' ? part.text : 'title' in part ? part.title : '').join(' ')).slice(0, 200) || 'Image'
-  const internal = input.author === 'system'
+  const internal = input.author === 'system' || input.author === 'internal_note'
+  const bumpStaffActivity = input.author !== 'system'
   const { rows: [row] } = await client.query(`UPDATE conversation SET last_seq=last_seq+1,
     last_message_at=CASE WHEN $4 THEN last_message_at ELSE clock_timestamp() END,
+    staff_activity_at=CASE WHEN $5 THEN clock_timestamp() ELSE staff_activity_at END,
     preview_text=CASE WHEN $4 THEN preview_text ELSE $3::text END,
     title=CASE WHEN $4 THEN title ELSE coalesce(title,$3::text) END,
-    unread=CASE WHEN $2 THEN true ELSE unread END WHERE id=$1 RETURNING last_seq`, [input.conversationId, input.author === 'agent' || input.author === 'staff', preview, internal])
+    unread=CASE WHEN $2 THEN true ELSE unread END WHERE id=$1 RETURNING last_seq`, [input.conversationId, input.author === 'agent' || input.author === 'staff', preview, internal, bumpStaffActivity])
   const { rows: [item] } = await client.query(`INSERT INTO conversation_item (id,conversation_id,seq,author_type,author_user_id,content,context,agent_run_id,request_hash,created_at)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,clock_timestamp()) RETURNING *`, [input.id, input.conversationId, row.last_seq, input.author, input.userId ?? null, JSON.stringify(input.content), input.context ? JSON.stringify(input.context) : null, input.runId ?? null, input.requestHash ?? null])
   return item
 }
 export function publicItem(item: Record<string, unknown>) {
+  if (item.author_type === 'internal_note') return null
   if (item.author_type === 'system') {
     const part = (item.content as Content).parts.find(part => part.type === 'system_event')
     if (!part || part.type !== 'system_event' || part.kind !== 'handoff' || isSystemHandoffReason(part.reason)) return null

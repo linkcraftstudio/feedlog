@@ -3,7 +3,7 @@ import { inboxRoute, parseInbox } from '../../../../../lib/inbox/http'
 import { replyInput } from '../../../../../../shared/inbox/schemas'
 import { staffCommand } from '../../../../../lib/inbox/service'
 import { deliverReplyNow } from '../../../../../lib/inbox/email'
-export default inboxRoute(async ({ event, runtime, orgId, userId, id }) => {
+export default inboxRoute(async ({ event, runtime, orgId, userId, canModerate, id }) => {
   const input = parseInbox(replyInput, await readBody(event))
   const images = input.content.parts.filter((part) => part.type === 'image')
   if (images.length) {
@@ -18,7 +18,7 @@ export default inboxRoute(async ({ event, runtime, orgId, userId, id }) => {
         throw createError({ statusCode: 422, message: 'Image unavailable' })
     }
   }
-  const result = await staffCommand(runtime, id, orgId, userId, { ...input, action: 'reply' })
+  const result = await staffCommand(runtime, id, orgId, userId, { ...input, action: 'reply' }, { canModerate })
   setResponseStatus(event, result.replayed ? 200 : 201)
   if (input.notifyByEmail) {
     return { ...result, email: await deliverReplyNow(runtime, orgId, id, result.item.id) }

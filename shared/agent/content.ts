@@ -2,7 +2,13 @@ import { z } from 'zod'
 import { systemEventPart, type HandoffNotice } from '../inbox/state'
 import { CHAT_IMAGE_MAX_COUNT } from './images'
 
+export const mentionRef = z.object({ userId: z.string().min(1), name: z.string().min(1) }).strict()
 export const textPart = z.object({ type: z.literal('text'), text: z.string().min(1).refine(value => !!value.trim()) }).strict()
+export const noteTextPart = z.object({
+  type: z.literal('text'),
+  text: z.string().min(1).refine(value => !!value.trim()),
+  mentions: z.array(mentionRef).optional(),
+}).strict()
 export const imagePart = z.object({ type: z.literal('image'), storage_key: z.string().min(1).max(1000) }).strict()
 const feedbackFields = {
   feedback_id: z.uuid(), slug: z.string().min(1), title: z.string().min(1),
@@ -12,7 +18,7 @@ const feedbackFields = {
 const commentFields = { ...feedbackFields, comment_id: z.uuid(), comment_text: z.string().min(1) }
 export const contentPart = z.discriminatedUnion('type', [
   systemEventPart,
-  textPart, imagePart,
+  noteTextPart, imagePart,
   z.object({ type: z.literal('article_reference'), articles: z.array(z.object({ article_id: z.uuid(), slug: z.string().min(1), title: z.string().min(1), url: z.url().refine(value => ['https:', 'http:'].includes(new URL(value).protocol)).optional() })).min(1) }),
   ...(['feedback_created', 'feedback_updated', 'feedback_upvoted'] as const).map(type => z.object({ type: z.literal(type), ...feedbackFields })),
   ...(['feedback_comment_added', 'feedback_comment_updated'] as const).map(type => z.object({ type: z.literal(type), ...commentFields })),
@@ -44,7 +50,7 @@ export type Part = Content['parts'][number]
 export type FeedbackPart = Extract<Part, { feedback_id: string }>
 export type PageContext = z.infer<typeof pageContext>
 export type ChatInput = z.infer<typeof chatInput>
-export interface Item { author?: { name: string | null } | null; notice?: 'handoff' | 'closed' | 'reopened'; handoffNotice?: HandoffNotice; customerNotice?: string; id: string; seq: number; authorType: 'customer' | 'agent' | 'staff' | 'system'; content: Content; context: PageContext | null; agentRunId: string | null; createdAt: string }
+export interface Item { author?: { name: string | null } | null; notice?: 'handoff' | 'closed' | 'reopened'; handoffNotice?: HandoffNotice; customerNotice?: string; id: string; seq: number; authorType: 'customer' | 'agent' | 'staff' | 'internal_note' | 'system'; content: Content; context: PageContext | null; agentRunId: string | null; createdAt: string }
 export interface Run { id: string; triggerItemId: string; status: 'running' | 'completed' | 'failed' | 'cancelled'; error: string | null; startedAt: string; deadlineAt: string; finishedAt: string | null }
 export interface Conversation { id: string; title: string | null; lastSeq: number; unread: boolean; handling?: 'ai' | 'human' | 'closed' }
 export interface Detail { conversation: Conversation; items: Item[]; runs: Run[]; nextBeforeSeq: number | null; nextAfterSeq?: number; hasMore?: boolean }

@@ -35,15 +35,16 @@ export async function startRun(runtime: AgentRuntime, id: string, actor: Actor, 
     }
     if (input.action === 'retry' && conversation.status !== 'ai_handling') agentError(409, 'retry_not_allowed', 'AI retries are unavailable after handoff or closure')
     if (input.action === 'send' && conversation.status === 'closed') {
-      await client.query("UPDATE conversation SET status='ai_handling',priority=0,state_due_at=NULL WHERE id=$1", [id])
+      await client.query("UPDATE conversation SET status='ai_handling',priority=0,state_due_at=NULL,assignee_user_id=NULL,waiting_since=NULL WHERE id=$1", [id])
       await eventItem(client, id, { kind: 'reopened', reason: 'customer_message', fromStatus: 'closed', toStatus: 'ai_handling' })
       conversation.status = 'ai_handling'
+      conversation.assignee_user_id = null
     }
     const { rowCount: busy } = await client.query("SELECT id FROM agent_run WHERE conversation_id=$1 AND status='running'", [id])
     if (busy) agentError(409, 'conversation_busy', 'A reply is already in progress')
     let item = existing
     if (input.action === 'retry') {
-      const { rows: [last] } = await client.query('SELECT id,author_type FROM conversation_item WHERE conversation_id=$1 ORDER BY seq DESC LIMIT 1', [id])
+      const { rows: [last] } = await client.query("SELECT id,author_type FROM conversation_item WHERE conversation_id=$1 AND author_type <> 'internal_note' ORDER BY seq DESC LIMIT 1", [id])
       const { rowCount: completed } = await client.query("SELECT id FROM agent_run WHERE trigger_item_id=$1 AND status='completed'", [triggerId])
       if (!item || last?.id !== item.id || last.author_type !== 'customer' || completed) agentError(409, 'retry_not_allowed', 'Only the latest unanswered message can be retried')
     } else {
@@ -55,7 +56,34 @@ export async function startRun(runtime: AgentRuntime, id: string, actor: Actor, 
       if (conversation.status !== 'open') {
         await eventItem(client, id, { kind: 'customer_resumed', reason: 'customer_message', fromStatus: conversation.status, toStatus: 'open' })
       }
-      const { rows: [current] } = await client.query("UPDATE conversation SET status='open',state_due_at=NULL WHERE id=$1 RETURNING *", [id])
+      let nextAssignee: string | null = conversation.assignee_user_id ?? null
+      if (nextAssignee) {
+        const { rows: [activeMember] } = await client.query(
+          `SELECT m.user_id FROM member m WHERE m.organization_id=$1 AND m.user_id=$2
+            AND m.suspended_at IS NULL AND string_to_array(m.role,',') && ARRAY['owner','manager','contributor']`,
+          [actor.orgId, nextAssignee],
+        )
+        if (!activeMember) {
+          const { rows: [prevUser] } = await client.query('SELECT name FROM "user" WHERE id=$1', [nextAssignee])
+          const { rows: [memberRow] } = await client.query<{ suspended_at: Date | null }>(
+            'SELECT suspended_at FROM member WHERE organization_id=$1 AND user_id=$2 LIMIT 1',
+            [actor.orgId, nextAssignee],
+          )
+          await eventItem(client, id, {
+            kind: 'unassigned',
+            reason: memberRow?.suspended_at ? 'member_suspended' : 'member_removed',
+            fromStatus: 'open',
+            toStatus: 'open',
+            fromAssigneeId: nextAssignee,
+            fromAssigneeName: prevUser?.name ?? null,
+          })
+          nextAssignee = null
+        }
+      }
+      const { rows: [current] } = await client.query(
+        "UPDATE conversation SET status='open',state_due_at=NULL,assignee_user_id=$2,waiting_since=coalesce(waiting_since,clock_timestamp()),staff_activity_at=clock_timestamp() WHERE id=$1 RETURNING *",
+        [id, nextAssignee],
+      )
       await syncConversationTask(client, id)
       return { run: null, item, duplicate: false, conversation: current, mode: 'human' as const }
     }

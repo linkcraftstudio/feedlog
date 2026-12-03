@@ -4,7 +4,7 @@ import { uuidv7 } from 'uuidv7'
 import { conversation } from './widget'
 import { user, session, account, organization, member, invitation } from './auth'
 
-export { conversationItem, agentRun } from './agent'
+export { conversationItem, agentRun, inboxMention } from './agent'
 export { aiTrainingWebsite, aiTrainingWebPage, aiTrainingWebsiteRun } from './ai-training-website'
 
 // Auth + organization table definitions and relations.
