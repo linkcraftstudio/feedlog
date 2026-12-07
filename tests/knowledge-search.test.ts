@@ -109,3 +109,33 @@ test('dedup keeps languages, headings, websites, code and link targets distinct,
     assert.equal((await searchWebPages(pool, orgId, 'widget', async () => [JSON.parse(vector)])).length, 2, 'code case remains significant')
   } finally { await db.close() }
 })
+
+test('a follow-up batches website queries but ranks and attributes each set of hits independently', async () => {
+  const { db, pool, orgId } = await createWebSourceTestDatabase()
+  const website = randomUUID()
+  const song = randomUUID()
+  const exportGuide = randomUUID()
+  try {
+    await db.exec('CREATE TABLE help_article(id uuid PRIMARY KEY,org_id text,collection_id uuid,title text,description text,content text,short_id text,slug text,status text,ai_enabled boolean,tsv tsvector)')
+    await pool.query("INSERT INTO ai_training_website(id,org_id,url) VALUES($1,$2,'https://example.com')", [website, orgId])
+    for (const [id, body] of [[song, '生成歌曲'], [exportGuide, '导出音频']] as const) {
+      await pool.query('INSERT INTO ai_training_web_page(id,org_id,website_id,url,indexed_at) VALUES($1,$2,$3,$4,now())', [id, orgId, website, `https://example.com/${id}`])
+      await pool.query(`INSERT INTO content_chunk(content_type,content_id,ordinal,org_id,generation_id,heading,body,model,index_version,embedding)
+        VALUES('web_page',$1,0,$2,$3,'',$4,'fixture','lexical-only',$5::vector)`, [id, orgId, randomUUID(), body, JSON.stringify([1, ...Array(767).fill(0)])])
+    }
+    let scans = 0
+    const metered = { query: async (sql: string, args: unknown[]) => {
+      if (sql.includes('JOIN content_chunk') && sql.includes('strpos(')) scans++
+      return pool.query(sql, args)
+    } } as typeof pool
+    const search = (queries: string[]) => searchKnowledgeBase(metered, orgId, { queries }, 'https://example.com')
+    const first = await search(['生成歌曲'])
+    assert.deepEqual(first.results.map(hit => hit.id), [song])
+    assert.equal(scans, 1)
+    const followUp = await search(['导出音频', '生成歌曲', '生成生成', '无匹配'])
+    assert.deepEqual(followUp.results.map(hit => [hit.id, hit.matchedQueries]), [
+      [song, ['生成歌曲', '生成生成']], [exportGuide, ['导出音频']],
+    ])
+    assert.equal(scans, 2, 'one additional lexical scan for four follow-up queries')
+  } finally { await db.close() }
+})
