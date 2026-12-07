@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { authClient } from '~/lib/auth-client'
+import { promptLocalAuthIfRequired } from '~/composables/useLoginModal'
 import { resolveAttachmentUrl } from '~/utils/attachment'
 
 // Accept invitation page at /invite?id=<invitationId>.
@@ -89,8 +90,10 @@ async function accept() {
       // The invitation stays pending, so keep the page and say why, worded for the invitee. A deployment that
       // refuses with its own code adds `auth.invite.refused.<code>` to its locale.
       const code = refused.code ?? ''
-      if (GONE.has(code)) error.value = 'invalid'
-      else refusal.value = te(`auth.invite.refused.${code}`) ? t(`auth.invite.refused.${code}`) : refused.message || t('auth.invite.acceptFailed')
+      if (!promptLocalAuthIfRequired(refused)) {
+        if (GONE.has(code)) error.value = 'invalid'
+        else refusal.value = te(`auth.invite.refused.${code}`) ? t(`auth.invite.refused.${code}`) : refused.message || t('auth.invite.acceptFailed')
+      }
       accepting.value = false
       return
     }
