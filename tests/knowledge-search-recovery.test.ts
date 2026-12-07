@@ -6,7 +6,7 @@ import { searchHelpArticles } from '../server/lib/agent/help-search'
 import { HelpEmbeddingError } from '../server/lib/help-search/embedding'
 
 const article = (id: string) => ({ article_id: id, title: 'Widget guide', description: null, content: 'The widget supports projects.', slug: 'abc-guide', published: true })
-const web = { id: 'web', title: 'Widget guide', url: 'https://example.com/widget', content: 'The widget supports projects.', websiteId: 'site', heading: 'Widget', language: 'en' }
+const web = { query_index: 0, id: 'web', title: 'Widget guide', url: 'https://example.com/widget', content: 'The widget supports projects.', websiteId: 'site', heading: 'Widget', language: 'en' }
 
 test('query ranks survive interleave and dedup before cross-source reciprocal rank fusion', async () => {
   const saved = process.env.HELP_VECTOR_SEARCH; process.env.HELP_VECTOR_SEARCH = 'false'
@@ -59,7 +59,8 @@ test('provider and per-query failures preserve independent evidence; total outag
       return { rows: [article('help')] }
     }
     if (sql.includes('ai_training_web_page')) {
-      if (failed === 'web' || failed === 'all' || failed === 'query' && Array.isArray(args[1]) && args[1].includes('bad')) throw new Error('synthetic failure')
+      if (failed === 'web' || failed === 'all') throw new Error('synthetic failure')
+      if (failed === 'query' && Array.isArray(args[1]) && args[1].includes('bad')) throw Object.assign(new Error('invalid token'), { code: '22021' })
       return { rows: sql.startsWith('SELECT 1') ? [] : [web] }
     }
     return { rows: [] }
@@ -74,7 +75,8 @@ test('provider and per-query failures preserve independent evidence; total outag
     }
     failed = 'query'
     const partial = await searchKnowledgeBase(pool, 'org', { queries: ['bad', 'widget'] }, 'https://example.com')
-    assert.ok(partial.results.length > 0)
+    assert.deepEqual(partial.results.find(row => row.sourceType === 'web_page')?.matchedQueries, ['widget'])
+    assert.ok(partial.warnings.some(w => w.sourceType === 'web_page' && w.query === 'bad' && w.stage === 'provider'))
     assert.equal(partial.partial, true)
     failed = 'all'
     const unavailable = await searchKnowledgeBase(pool, 'org', { queries: ['widget'] }, 'https://example.com')

@@ -1,6 +1,6 @@
 import type { Pool } from 'pg'
 import { searchHelpArticles, helpArticleSearchInput, type KnowledgeSearchWarning } from './help-search'
-import { searchWebPages } from '../web-source/search'
+import { searchWebPageQueries } from '../web-source/search'
 import { embedHelpTexts } from '../help-search/embedding'
 import { generateExcerpt } from '../../../shared/utils/markdown'
 
@@ -22,9 +22,9 @@ export async function searchKnowledgeBase(pool: Pick<Pool, 'query'>, orgId: stri
   const warnings: KnowledgeSearchWarning[] = []
   const [helpResult, ...websiteResults] = await Promise.allSettled([
     searchHelpArticles(pool, orgId, { queries }, origin, sharedEmbed, signal),
-    ...queries.map(query => searchWebPages(pool, orgId, query, sharedEmbed, { signal,
-      onSemanticFailure: () => warnings.push({ sourceType: 'web_page', query, stage: 'semantic' }),
-    })),
+    ...searchWebPageQueries(pool, orgId, queries, sharedEmbed, { signal,
+      onSemanticFailure: query => warnings.push({ sourceType: 'web_page', query, stage: 'semantic' }),
+    }),
   ] as const)
   signal?.throwIfAborted()
   const help = helpResult.status === 'fulfilled' ? helpResult.value : { articles: [], warnings: [], failedQueries: queries }
