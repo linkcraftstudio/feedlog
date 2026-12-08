@@ -31,6 +31,10 @@ export type WidgetEmbedStatus = 'loading' | 'authenticated' | 'guest' | 'anonymo
 //
 // A fragment never reaches a server, so the token stays out of access logs and
 // Referer — but it would sit in the address bar and history, hence the wipe.
+// Once the fragment is wiped, navigating away (an image or link inside a webview
+// that has no new-window support) and coming back reloads the frame without a
+// token. Keep it in sessionStorage so the same tab can restore it.
+const SSO_TOKEN_SESSION_KEY = 'feedlog_widget_sso_token'
 let capturedToken: string | null = null
 if (import.meta.client) {
   const hash = window.location.hash
@@ -38,7 +42,17 @@ if (import.meta.client) {
     capturedToken = new URLSearchParams(hash.slice(1)).get('token')
     if (capturedToken) {
       window.history.replaceState(null, '', window.location.pathname + window.location.search)
+      try {
+        sessionStorage.setItem(SSO_TOKEN_SESSION_KEY, capturedToken)
+      }
+      catch { /* storage blocked: the token lasts this load only */ }
     }
+  }
+  if (!capturedToken) {
+    try {
+      capturedToken = sessionStorage.getItem(SSO_TOKEN_SESSION_KEY)
+    }
+    catch { /* see above */ }
   }
 }
 

@@ -620,7 +620,7 @@ async function closeArticle() {
         rows="1"
         maxlength="4000"
         :placeholder="t('widget.placeholder')"
-        class="w-full min-h-12 max-h-[120px] px-3 py-2 bg-transparent text-[13.5px] leading-normal resize-none overscroll-y-contain focus:outline-none no-scrollbar"
+        class="w-full min-h-12 max-h-[120px] px-3 py-2 bg-transparent text-base leading-normal resize-none overscroll-y-contain focus:outline-none no-scrollbar"
         @keydown.enter.exact="onEnterKey"
         @paste="onPaste"
       />
