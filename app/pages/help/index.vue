@@ -9,9 +9,12 @@ interface PortalCollection {
   articleCount: number
 }
 
+const { locale } = useI18n()
 const localePath = useLocalePath()
 
-const { data, error } = await useFetch<{ data: PortalCollection[] }>('/api/help/collections')
+const { data, error } = await useFetch<{ data: PortalCollection[] }>('/api/help/collections', {
+  query: computed(() => ({ locale: locale.value })),
+})
 
 if (error.value) {
   throw createError({ statusCode: error.value.statusCode ?? 404, statusMessage: 'Not Found', fatal: true })

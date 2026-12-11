@@ -3,6 +3,7 @@ import { resolveAttachmentUrl } from '#layers/feedlog/app/utils/attachment'
 import { widgetEmbedKey } from '#layers/feedlog/app/composables/useWidgetEmbed'
 import { widgetProtocolKey } from '#layers/feedlog/app/composables/useWidgetProtocol'
 import { widgetResumeSchema, type WidgetChatResume } from '#layers/feedlog/app/composables/useWidgetResume'
+import type { LocaleCode } from '#layers/feedlog/shared/constants/locales'
 import type { WidgetFeedbackItem } from '#layers/feedlog/server/api/widget/feedback/index.get'
 import type { WidgetConversationItem } from '#layers/feedlog/server/api/widget/conversations/index.get'
 
@@ -18,7 +19,8 @@ const { t } = useI18n()
 const embed = useWidgetEmbed()
 const { status, allowGuest, widgetFetch, loadSession } = embed
 const protocol = useWidgetProtocol()
-const widgetLocale = useWidgetLocale(protocol.locale)
+const multilingualOptions = ref<{ defaultLocale: LocaleCode; supportedLocales: LocaleCode[] } | undefined>(undefined)
+const widgetLocale = useWidgetLocale(protocol.locale, multilingualOptions)
 provide(widgetEmbedKey, embed)
 provide(widgetProtocolKey, protocol)
 
@@ -319,12 +321,14 @@ onMounted(async () => {
     allowGuest: boolean
     imageMaxBytes?: number
     branding: { primary: string, primaryForeground: string }
+    multilingual?: { defaultLocale: LocaleCode, supportedLocales: LocaleCode[] }
   }>('/api/widget/config')
     .then((cfg) => {
       applyBrand(cfg.branding)
       org.value = cfg.org
       allowGuest.value = cfg.allowGuest
       if (cfg.imageMaxBytes) embed.imageMaxBytes.value = cfg.imageMaxBytes
+      if (cfg.multilingual) multilingualOptions.value = cfg.multilingual
     })
     .catch(() => {})
 

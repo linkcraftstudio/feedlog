@@ -5,7 +5,7 @@ import { history, historyKeymap, defaultKeymap, undo, redo } from '@codemirror/c
 import { markdown } from '@codemirror/lang-markdown'
 import { syntaxHighlighting, defaultHighlightStyle } from '@codemirror/language'
 import { Check, Bold, Italic, Strikethrough, Heading, List, ListOrdered, ListTodo, Link, Image, Code, SquareCode, Table, Quote, Undo, Redo, Eye, Save, Maximize } from 'lucide-vue-next'
-import { toolbarFormats, toolbarLabels, type SourceInsertion } from '~/lib/markdown-editor-ui'
+import { buildToolbarLabels, resolveEditorLocale, toolbarFormats, type SourceInsertion } from '~/lib/markdown-editor-ui'
 import { ToggleGroup, ToggleGroupItem } from './ui/toggle-group'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem } from './ui/dropdown-menu'
 import MarkdownAddressDialog from './MarkdownAddressDialog.vue'
@@ -16,14 +16,20 @@ const props = withDefaults(defineProps<{
   modelValue: string, structured: boolean, language?: string, theme?: string, placeholder?: string,
   toolbars?: readonly (string | number)[], footers?: readonly (string | number)[],
   headingLevel?: number, activeFormats?: readonly string[], readOnly?: boolean, disabled?: boolean, maxLength?: number, sanitize?: (html: string) => string,
-}>(), { language: 'en-US', theme: 'light', placeholder: '', toolbars: () => [], footers: () => ['markdownTotal'], maxLength: undefined, sanitize: undefined, activeFormats: () => [], headingLevel: 0 })
+}>(), { language: undefined, theme: 'light', placeholder: '', toolbars: () => [], footers: () => ['markdownTotal'], maxLength: undefined, sanitize: undefined, activeFormats: () => [], headingLevel: 0 })
 const emit = defineEmits<{
   'update:modelValue': [value: string], command: [name: string, value?: number],
   onSave: [value: string, html: Promise<string>], onFocus: [event: FocusEvent], onBlur: [event: FocusEvent],
   uploadImages: [files: File[]], restoreFocus: [], modeChange: [mode: 'structured' | 'source'],
 }>()
-const { t } = useI18n()
-const modeLabel = (key: string) => t(`markdownEditor.${key}`, {}, { locale: props.language === 'zh-CN' ? 'zh' : 'en' })
+const { t, locale } = useI18n()
+const explicitLocale = computed(() => resolveEditorLocale(props.language))
+const activeEditorLocale = computed(() => explicitLocale.value ?? resolveEditorLocale(locale.value) ?? 'en')
+const modeLabel = (key: string) => (
+  explicitLocale.value
+    ? t(`markdownEditor.${key}`, {}, { locale: explicitLocale.value })
+    : t(`markdownEditor.${key}`)
+)
 function updateMode(value: unknown) { if (value === 'structured' || value === 'source') { previewOnly.value = false; emit('modeChange', value) } }
 const shellId = useId()
 const root = ref<HTMLElement>()
@@ -102,12 +108,16 @@ function escapeFullscreen(event: KeyboardEvent) { if (event.key === 'Escape' && 
 const addressKind = ref<'link' | 'image'>()
 const address = ref('')
 const description = ref('')
-const labels = computed(() => toolbarLabels[props.language === 'zh-CN' ? 'zh' : 'en'])
+const labels = computed(() => buildToolbarLabels(modeLabel, activeEditorLocale.value))
 const locked = computed(() => props.disabled || props.readOnly)
 const divider = computed(() => props.toolbars.indexOf('='))
 const leftTools = computed(() => props.toolbars.slice(0, divider.value < 0 ? props.toolbars.length : divider.value).filter(item => typeof item === 'string' && item !== '-'))
 const icons: Record<string, unknown> = { bold: Bold, italic: Italic, strikeThrough: Strikethrough, title: Heading, unorderedList: List, orderedList: ListOrdered, task: ListTodo, link: Link, image: Image, code: SquareCode, codeRow: Code, table: Table, quote: Quote, revoke: Undo, next: Redo, previewOnly: Eye, preview: Eye, save: Save, fullscreen: Maximize, pageFullscreen: Maximize }
-const headingLabel = (level: number) => props.language === 'zh-CN' ? `${['一', '二', '三', '四', '五', '六'][level - 1]}级标题` : `Heading ${level}`
+const headingLabel = (level: number) => {
+  if (activeEditorLocale.value === 'zh') return `${['一', '二', '三', '四', '五', '六'][level - 1]}级标题`
+  if (activeEditorLocale.value === 'zh-TW') return `${['一', '二', '三', '四', '五', '六'][level - 1]}級標題`
+  return `${labels.value.title} ${level}`
+}
 const label = (name: string) => labels.value[name as keyof typeof labels.value] ?? name
 const editable = new Compartment(), hint = new Compartment(), sourceHistory = new Compartment()
 let view: EditorView | undefined
@@ -269,7 +279,7 @@ defineExpose({ closeToolbarMenu: () => { menu.value = undefined }, dismissDialog
       <div v-if="previewOnly" class="fdl-preview-pane"><ThemedMdPreview :model-value="modelValue" :language="language" :sanitize="sanitize" /></div>
     </div>
     <div v-if="footers.length" class="md-editor-footer" :class="{ 'fdl-footer-right': footers.includes('=') }">
-      <span v-if="footers.includes('markdownTotal')">{{ modelValue.length }} {{ labels.count }}</span><slot name="defFooters" />
+      <span v-if="footers.includes('markdownTotal')">{{ labels.count }}: {{ modelValue.length }}</span><slot name="defFooters" />
     </div>
     <MarkdownImageCrop v-if="cropOpen" :language="language" @cancel="cancelCrop" @apply="applyCrop" @restore-focus="emit('restoreFocus')" />
     <input ref="fileInput" type="file" accept="image/*" multiple hidden @change="uploadFiles">

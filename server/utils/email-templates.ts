@@ -1,39 +1,46 @@
 // Email HTML templates — auto-imported by Nitro.
 // Brand primary color matches public/logo.svg.
-import { STATUS_CONFIG } from '../../shared/types/post'
+import { STATUS_CONFIG, type PostStatus } from '../../shared/types/post'
 import { normalizeBrandHex, pickBrandForegroundHex } from '../../shared/utils/branding'
+import { getEmailCopy, type EmailCopy } from './email-i18n'
 
 const BRAND_COLOR = '#C45A46'
 const FONT_STACK = `-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif`
 
-export function renderInboxReplyEmail({ reply, productName, topic, url }: { reply: string; productName: string; topic: string; url?: string }) {
-  const intro = topic ? `You have a reply about ${topic} from ${productName}.` : `You have a reply from ${productName}.`
-  const hint = `Open the support chat in ${productName} to reply.`
-  const text = [intro, reply, url ? `Continue conversation: ${url}` : '', hint].filter(Boolean).join('\n\n')
-  return { text, html: layout({ brandName: productName, preheader: intro, content: `<p>${escapeHtml(intro)}</p><p style="white-space:pre-wrap">${escapeHtml(reply)}</p>${url ? actionButton(escapeHtml(url), 'Continue conversation') : ''}<p>${escapeHtml(hint)}</p>` }) }
+export function renderInboxReplyEmail({ reply, productName, topic, url, locale }: { reply: string; productName: string; topic: string; url?: string; locale?: string }) {
+  const copy = getEmailCopy(locale)
+  const intro = topic ? copy.inboxReply.introWithTopic(productName, topic) : copy.inboxReply.introDefault(productName)
+  const hint = copy.inboxReply.hint(productName)
+  const text = [intro, reply, url ? `${copy.inboxReply.ctaTextPrefix}${url}` : '', hint].filter(Boolean).join('\n\n')
+  return { text, html: layout({ brandName: productName, preheader: intro, copy, content: `<p>${escapeHtml(intro)}</p><p style="white-space:pre-wrap">${escapeHtml(reply)}</p>${url ? actionButton(escapeHtml(url), escapeHtml(copy.inboxReply.cta)) : ''}<p>${escapeHtml(hint)}</p>` }) }
 }
 
 export interface HandoffEmailContext {
   customerName: string; customerEmail?: string; reason: string; summary?: string; lastMessage: string; imageCount: number
 }
-export function renderInboxHandoffEmail({ productName, url, customerName, customerEmail, reason, summary, lastMessage, imageCount }: HandoffEmailContext & { productName: string; url: string }) {
-  const subject = `${productName}: ${customerName} needs human support`.replace(/[\r\n]/g, ' ').slice(0, 200)
-  const intro = `${customerName} needs your help`
-  const attachment = imageCount ? `${imageCount} image${imageCount === 1 ? '' : 's'} attached · View in the conversation` : ''
+export function renderInboxHandoffEmail({ productName, url, customerName, customerEmail, reason, summary, lastMessage, imageCount, locale }: HandoffEmailContext & { productName: string; url: string; locale?: string }) {
+  const copy = getEmailCopy(locale)
+  const subject = copy.handoff.subject(productName, customerName).replace(/[\r\n]/g, ' ').slice(0, 200)
+  const intro = copy.handoff.intro(customerName)
+  const attachment = imageCount === 1
+    ? copy.handoff.attachmentOne
+    : imageCount > 1
+      ? copy.handoff.attachmentMany(imageCount)
+      : ''
   const content = `<p style="color:#737985;font-size:13px;margin-bottom:6px">${escapeHtml(reason)}</p>
     <h1 style="font-size:23px;line-height:1.35;margin:0 0 20px">${escapeHtml(intro)}</h1>
     <p style="border-bottom:1px solid #e5e7eb;padding-bottom:20px"><strong>${escapeHtml(customerName)}</strong>${customerEmail ? ` <span style="color:#737985">${escapeHtml(customerEmail)}</span>` : ''}</p>
-    ${summary ? `<p style="color:#737985;font-size:12px;font-weight:600;margin-bottom:6px">ISSUE SUMMARY · AI</p><p style="white-space:pre-wrap">${escapeHtml(summary)}</p>` : ''}
-    <p style="color:#737985;font-size:12px;font-weight:600;margin-bottom:6px">LATEST CUSTOMER MESSAGE</p>
+    ${summary ? `<p style="color:#737985;font-size:12px;font-weight:600;margin-bottom:6px">${escapeHtml(copy.handoff.summaryLabel)}</p><p style="white-space:pre-wrap">${escapeHtml(summary)}</p>` : ''}
+    <p style="color:#737985;font-size:12px;font-weight:600;margin-bottom:6px">${escapeHtml(copy.handoff.latestMessageLabel)}</p>
     ${lastMessage ? `<p style="white-space:pre-wrap;background:#f7f7f6;border-left:3px solid #dbd7d1;padding:14px 18px">${escapeHtml(lastMessage)}</p>` : ''}
-    ${attachment ? `<p style="color:#737985;font-size:12px">${attachment}</p>` : ''}
-    ${actionButton(escapeHtml(url), 'View conversation →')}
-    <p style="color:#737985;font-size:12px">Open this conversation in Inbox to review and reply.</p>`
-  return { subject, text: [intro, customerEmail, reason, summary ? `Issue summary (AI): ${summary}` : '', lastMessage ? `Latest customer message:\n${lastMessage}` : '', attachment, `View conversation: ${url}`].filter(Boolean).join('\n\n'),
-    html: layout({ brandName: productName, preheader: summary || lastMessage || attachment, content }) }
+    ${attachment ? `<p style="color:#737985;font-size:12px">${escapeHtml(attachment)}</p>` : ''}
+    ${actionButton(escapeHtml(url), escapeHtml(copy.handoff.cta))}
+    <p style="color:#737985;font-size:12px">${escapeHtml(copy.handoff.footerHint)}</p>`
+  return { subject, text: [intro, customerEmail, reason, summary ? `${copy.handoff.summaryTextPrefix}${summary}` : '', lastMessage ? `${copy.handoff.latestMessageTextPrefix}${lastMessage}` : '', attachment, `${copy.handoff.ctaTextPrefix}${url}`].filter(Boolean).join('\n\n'),
+    html: layout({ brandName: productName, preheader: summary || lastMessage || attachment, copy, content }) }
 }
 
-function layout({ preheader, content, brandName }: { preheader: string; content: string; brandName?: string }): string {
+function layout({ preheader, content, brandName, copy = getEmailCopy('en') }: { preheader: string; content: string; brandName?: string; copy?: EmailCopy }): string {
   return `
 <div style="font-family: ${FONT_STACK}; max-width: 600px; margin: 0 auto; padding: 32px 24px; color: #111827; line-height: 1.55;">
   <div style="display: none; max-height: 0; overflow: hidden; mso-hide: all;">${brandName ? escapeHtml(preheader) : preheader}</div>
@@ -41,7 +48,7 @@ function layout({ preheader, content, brandName }: { preheader: string; content:
     <span style="font-size: 20px; font-weight: 700; color: ${BRAND_COLOR}; letter-spacing: -0.01em;">${brandName ? escapeHtml(brandName) : 'FeedLog'}</span>
   </div>
   ${content}
-  ${brandName ? `<p style="border-top: 1px solid #e5e7eb; padding-top: 20px; color: #6b7280; font-size: 13px;">&mdash; ${escapeHtml(brandName)} Support</p>` : signature()}
+  ${brandName ? `<p style="border-top: 1px solid #e5e7eb; padding-top: 20px; color: #6b7280; font-size: 13px;">&mdash; ${escapeHtml(copy.common.supportSuffix(brandName))}</p>` : signature()}
 </div>
 `
 }
@@ -50,10 +57,10 @@ function actionButton(url: string, label: string): string {
   return `<a href="${url}" style="display: inline-block; padding: 12px 24px; background: ${BRAND_COLOR}; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: 600;">${label}</a>`
 }
 
-function fallbackLink(url: string): string {
+function fallbackLink(url: string, copy: EmailCopy): string {
   const shown = url.length <= 80 ? url : `${url.slice(0, 80)}...`
   return `
-<p style="color: #6b7280; margin: 24px 0 4px; font-size: 13px;">Button not working? Paste this link into your browser:</p>
+<p style="color: #6b7280; margin: 24px 0 4px; font-size: 13px;">${copy.common.fallbackLinkPrompt}</p>
 <p style="margin: 0 0 24px; font-size: 12px; word-break: break-all;">
   <a href="${url}" style="color: ${BRAND_COLOR}; text-decoration: underline;">${shown}</a>
 </p>
@@ -77,80 +84,105 @@ function signature(): string {
 
 // --- Templates ---
 
-export function renderVerificationEmail({ url, name, brandName }: { url: string; name: string; brandName?: string }): string {
+export const verificationSubject = (brandName?: string, locale?: string) =>
+  getEmailCopy(locale).verification.subject(brandName ?? 'FeedLog')
+
+export function renderVerificationEmail({ url, name, brandName, locale }: { url: string; name: string; brandName?: string; locale?: string }): string {
+  const copy = getEmailCopy(locale)
   const product = escapeHtml(brandName ?? 'FeedLog')
+  const v = copy.verification
   return layout({
     brandName,
-    preheader: 'One click to activate · link expires in 1 hour.',
+    copy,
+    preheader: v.preheader,
     content: `
-<h2 style="margin: 0 0 16px; font-size: 20px; font-weight: 600;">Confirm your email to get started</h2>
-<p style="margin: 0 0 12px;">Hi ${escapeHtml(name)},</p>
-<p style="margin: 0 0 12px;">Confirm your email to activate your ${product} account and start:</p>
+<h2 style="margin: 0 0 16px; font-size: 20px; font-weight: 600;">${v.heading}</h2>
+<p style="margin: 0 0 12px;">${v.greeting(escapeHtml(name))}</p>
+<p style="margin: 0 0 12px;">${v.body(product)}</p>
 <ul style="margin: 0 0 24px; padding-left: 20px; color: #374151;">
-  <li style="margin-bottom: 4px;">Voting on features you care about</li>
-  <li style="margin-bottom: 4px;">Submitting feedback and ideas</li>
-  <li>Following updates on what ships next</li>
+  <li style="margin-bottom: 4px;">${v.bullets[0]}</li>
+  <li style="margin-bottom: 4px;">${v.bullets[1]}</li>
+  <li>${v.bullets[2]}</li>
 </ul>
-${actionButton(url, 'Confirm Email')}
-${fallbackLink(url)}
-${expiryNote(`This link expires in 1 hour. If you didn't sign up for ${product}, you can safely ignore this email.`)}
+${actionButton(url, v.cta)}
+${fallbackLink(url, copy)}
+${expiryNote(v.expiry(product))}
 `,
   })
 }
 
-export const invitationSubject = (orgName: string, brandName?: string) =>
-  `You're invited to join ${brandName === orgName ? orgName : `${orgName} on ${brandName ?? 'FeedLog'}`}`
+export const invitationSubject = (orgName: string, brandName?: string, locale?: string) => {
+  const copy = getEmailCopy(locale)
+  const target = brandName === orgName ? orgName : copy.invitation.where(orgName, brandName ?? 'FeedLog')
+  return copy.invitation.subject(target)
+}
 
-export function renderInvitationEmail({ url, orgName, brandName }: { url: string; orgName: string; brandName?: string }): string {
+export function renderInvitationEmail({ url, orgName, brandName, locale }: { url: string; orgName: string; brandName?: string; locale?: string }): string {
+  const copy = getEmailCopy(locale)
+  const inv = copy.invitation
   // A single-organization install is its own brand: say the name once.
-  const where = (org: string, brand: string) => brandName === orgName ? org : `${org} on ${brand}`
+  const where = (org: string, brand: string) => brandName === orgName ? org : inv.where(org, brand)
   return layout({
     brandName,
-    preheader: `You're invited to join ${brandName ? where(orgName, brandName) : where(escapeHtml(orgName), 'FeedLog')}.`,
+    copy,
+    preheader: inv.preheader(brandName ? where(orgName, brandName) : where(escapeHtml(orgName), 'FeedLog')),
     content: `
-<h2 style="margin: 0 0 16px; font-size: 20px; font-weight: 600;">Join ${where(escapeHtml(orgName), escapeHtml(brandName ?? 'FeedLog'))}</h2>
-<p style="margin: 0 0 12px;">You've been invited to collaborate. Click below to accept and get started:</p>
-${actionButton(url, 'Accept invitation')}
-${fallbackLink(url)}
-${expiryNote('This invitation link is tied to your email. If you weren\'t expecting it, you can safely ignore this message.')}
+<h2 style="margin: 0 0 16px; font-size: 20px; font-weight: 600;">${inv.heading(where(escapeHtml(orgName), escapeHtml(brandName ?? 'FeedLog')))}</h2>
+<p style="margin: 0 0 12px;">${inv.body}</p>
+${actionButton(url, inv.cta)}
+${fallbackLink(url, copy)}
+${expiryNote(inv.expiry)}
 `,
   })
 }
 
-export function renderResetPasswordEmail({ url, name, brandName }: { url: string; name: string; brandName?: string }): string {
+export const resetPasswordSubject = (brandName?: string, locale?: string) =>
+  getEmailCopy(locale).resetPassword.subject(brandName ?? 'FeedLog')
+
+export function renderResetPasswordEmail({ url, name, brandName, locale }: { url: string; name: string; brandName?: string; locale?: string }): string {
+  const copy = getEmailCopy(locale)
+  const rp = copy.resetPassword
   return layout({
     brandName,
-    preheader: 'A password reset was requested for your account. If it wasn\'t you, ignore this email.',
+    copy,
+    preheader: rp.preheader,
     content: `
-<h2 style="margin: 0 0 16px; font-size: 20px; font-weight: 600;">Reset your password</h2>
-<p style="margin: 0 0 12px;">Hi ${escapeHtml(name)},</p>
-<p style="margin: 0 0 24px;">Someone requested a password reset for your ${escapeHtml(brandName ?? 'FeedLog')} account. If this was you, click the button below to set a new password:</p>
-${actionButton(url, 'Reset Password')}
-${fallbackLink(url)}
-${expiryNote('This link expires in 1 hour and can only be used once.')}
+<h2 style="margin: 0 0 16px; font-size: 20px; font-weight: 600;">${rp.heading}</h2>
+<p style="margin: 0 0 12px;">${rp.greeting(escapeHtml(name))}</p>
+<p style="margin: 0 0 24px;">${rp.body(escapeHtml(brandName ?? 'FeedLog'))}</p>
+${actionButton(url, rp.cta)}
+${fallbackLink(url, copy)}
+${expiryNote(rp.expiry)}
 <div style="border-top: 1px solid #e5e7eb; padding-top: 20px; margin-bottom: 24px;">
-  <p style="margin: 0 0 12px; font-weight: 600; color: #111827;">Didn't request this?</p>
-  <p style="margin: 0 0 12px; color: #374151;">You can safely ignore this email &mdash; your password won't change unless you click the link above.</p>
+  <p style="margin: 0 0 12px; font-weight: 600; color: #111827;">${rp.notYouHeading}</p>
+  <p style="margin: 0 0 12px; color: #374151;">${rp.notYouBody}</p>
 </div>
 `,
   })
 }
 
-export function renderPasswordSetEmail({ name, brandName }: { name: string; brandName?: string }): string {
-  const contact = brandName ? '' : ` and contact <a href="mailto:feedlog.oss@outlook.com" style="color: ${BRAND_COLOR}; text-decoration: underline;">feedlog.oss@outlook.com</a>`
+export const passwordSetSubject = (brandName?: string, locale?: string) =>
+  getEmailCopy(locale).passwordSet.subject(brandName ?? 'FeedLog')
+
+export function renderPasswordSetEmail({ name, brandName, locale }: { name: string; brandName?: string; locale?: string }): string {
+  const copy = getEmailCopy(locale)
+  const ps = copy.passwordSet
+  const contactLink = `<a href="mailto:feedlog.oss@outlook.com" style="color: ${BRAND_COLOR}; text-decoration: underline;">feedlog.oss@outlook.com</a>`
+  const warning = brandName ? ps.warningWithoutContact : ps.warningWithContact(contactLink)
   return layout({
     brandName,
-    preheader: 'If this wasn\'t you, reset your password immediately.',
+    copy,
+    preheader: ps.preheader,
     content: `
-<h2 style="margin: 0 0 16px; font-size: 20px; font-weight: 600;">A password was added to your account</h2>
-<p style="margin: 0 0 16px;">Hi ${escapeHtml(name)},</p>
-<p style="margin: 0 0 16px;">A password was just added to your ${escapeHtml(brandName ?? 'FeedLog')} account. You can now sign in with email and password in addition to your social login.</p>
-<p style="margin: 0 0 24px; color: #374151;">If this wasn't you, reset your password right away${contact}.</p>
+<h2 style="margin: 0 0 16px; font-size: 20px; font-weight: 600;">${ps.heading}</h2>
+<p style="margin: 0 0 16px;">${ps.greeting(escapeHtml(name))}</p>
+<p style="margin: 0 0 16px;">${ps.body(escapeHtml(brandName ?? 'FeedLog'))}</p>
+<p style="margin: 0 0 24px; color: #374151;">${warning}</p>
 `,
   })
 }
 
-// --- Notification templates (English only, Featurebase-style) ---
+// --- Notification templates ---
 
 // User-authored text (titles, notes, comment snippets) enters the HTML body
 // here, so every interpolation is escaped.
@@ -164,13 +196,13 @@ export interface NotificationEmailContent {
   text: string
 }
 
-const footerReasonFor = (product: string, manages: boolean) => manages
-  ? `You're receiving this because you manage this ${product} board.`
-  : `You're receiving this because of your activity on this ${product} board.`
+const footerReasonFor = (product: string, manages: boolean, copy: EmailCopy) => manages
+  ? copy.notification.footerManages(product)
+  : copy.notification.footerActivity(product)
 
 // Gray page → centered wordmark → white rounded card → centered footer.
 // `product` and `footerReason` arrive HTML-escaped.
-function notificationShell(cardInner: string, preheader: string, footerReason: string, product: string, preferencesUrl?: string): string {
+function notificationShell(cardInner: string, preheader: string, footerReason: string, product: string, manageLabel: string, preferencesUrl?: string): string {
   return `
 <div style="background: #f6f7fb; padding: 40px 16px; font-family: ${FONT_STACK};">
   <div style="display: none; max-height: 0; overflow: hidden; mso-hide: all;">${escapeHtml(preheader)}</div>
@@ -183,7 +215,7 @@ ${cardInner}
     </div>
     <div style="text-align: center; padding: 24px 8px 0; color: #9ca3af; font-size: 12px; line-height: 1.6;">
       <p style="margin: 0;">${footerReason}</p>
-      ${preferencesUrl ? `<p style="margin: 8px 0 0;"><a href="${escapeHtml(preferencesUrl)}" style="color: #6b7280; text-decoration: underline;">Manage email notifications</a></p>` : ''}
+      ${preferencesUrl ? `<p style="margin: 8px 0 0;"><a href="${escapeHtml(preferencesUrl)}" style="color: #6b7280; text-decoration: underline;">${escapeHtml(manageLabel)}</a></p>` : ''}
     </div>
   </div>
 </div>`
@@ -193,21 +225,25 @@ function pillButton(url: string, label: string): string {
   return `<div style="text-align: center; margin-top: 32px;"><a href="${url}" style="display: inline-block; padding: 14px 40px; background: {{brand}}; color: {{brandFg}}; text-decoration: none; border-radius: 999px; font-weight: 700; font-size: 16px;">${label}</a></div>`
 }
 
-function statusChangeCard(title: string, to: string, note?: string): NotificationEmailContent {
-  const cfg = STATUS_CONFIG[to as keyof typeof STATUS_CONFIG] ?? STATUS_CONFIG.open
-  const label = cfg.label
+function statusChangeCard(title: string, to: string, copy: EmailCopy, note?: string): NotificationEmailContent {
+  const statusKey = (to in STATUS_CONFIG ? to : 'open') as PostStatus
+  const cfg = STATUS_CONFIG[statusKey] ?? STATUS_CONFIG.open
+  const label = copy.notification.statusLabels[statusKey] ?? cfg.label
+  const sc = copy.notification.statusChanged
   const noteHtml = note
     ? `<p style="margin: 20px 0 0; text-align: center; font-size: 15px; color: #6b7280; line-height: 1.7;">${escapeHtml(note)}</p>`
     : ''
+  const boldTitle = `<strong style="color: #111827;">${escapeHtml(title)}</strong>`
+  const statusBadge = `<span style="color: ${cfg.color}; font-weight: 700;">${escapeHtml(label)}</span>`
   const inner = `
       <p style="margin: 0; text-align: center; font-size: 20px; line-height: 1.5; color: #1f2937;">
-        A post you upvoted, <strong style="color: #111827;">${escapeHtml(title)}</strong>, has been changed to <span style="color: ${cfg.color}; font-weight: 700;">${label}</span>
+        ${sc.htmlBody(boldTitle, statusBadge)}
       </p>${noteHtml}
-      ${pillButton('{{postUrl}}', 'View post')}`
+      ${pillButton('{{postUrl}}', escapeHtml(sc.cta))}`
   return {
-    subject: `${label} - "${title}"`,
+    subject: sc.subject(label, title),
     html: inner,
-    text: `A post you upvoted, ${title}, has been changed to ${label}.${note ? `\n\n${note}` : ''}`,
+    text: `${sc.textBody(title, label)}${note ? `\n\n${note}` : ''}`,
   }
 }
 
@@ -227,30 +263,33 @@ function personCard(title: string, actorName: string, actorImage: string | null 
           <div style="font-size: 15px; color: #6b7280; line-height: 1.7;">${escapeHtml(snippet)}</div>
         </td>
       </tr></table>
-      ${pillButton('{{postUrl}}', buttonLabel)}`
+      ${pillButton('{{postUrl}}', escapeHtml(buttonLabel))}`
 }
 
-function adminReplyCard(title: string, actorName: string, actorImage: string | null | undefined, snippet: string): NotificationEmailContent {
+function adminReplyCard(title: string, actorName: string, actorImage: string | null | undefined, snippet: string, copy: EmailCopy): NotificationEmailContent {
+  const t = copy.notification.adminReplied
   return {
-    subject: `New comment for "${title}"`,
-    html: personCard(title, actorName, actorImage, snippet, 'View comment'),
-    text: `${actorName} commented on "${title}":\n\n${snippet}`,
+    subject: t.subject(title),
+    html: personCard(title, actorName, actorImage, snippet, t.cta),
+    text: t.text(actorName, title, snippet),
   }
 }
 
-function newFeedbackCard(title: string, actorName: string, actorImage: string | null | undefined, snippet: string): NotificationEmailContent {
+function newFeedbackCard(title: string, actorName: string, actorImage: string | null | undefined, snippet: string, copy: EmailCopy): NotificationEmailContent {
+  const t = copy.notification.postCreated
   return {
-    subject: `New feedback: "${title}"`,
-    html: personCard(title, actorName, actorImage, snippet, 'View feedback'),
-    text: `${actorName} submitted new feedback, "${title}":\n\n${snippet}`,
+    subject: t.subject(title),
+    html: personCard(title, actorName, actorImage, snippet, t.cta),
+    text: t.text(actorName, title, snippet),
   }
 }
 
-function userCommentCard(title: string, actorName: string, actorImage: string | null | undefined, snippet: string): NotificationEmailContent {
+function userCommentCard(title: string, actorName: string, actorImage: string | null | undefined, snippet: string, copy: EmailCopy): NotificationEmailContent {
+  const t = copy.notification.userCommented
   return {
-    subject: `New reply on "${title}"`,
-    html: personCard(title, actorName, actorImage, snippet, 'View comment'),
-    text: `${actorName} replied on "${title}":\n\n${snippet}`,
+    subject: t.subject(title),
+    html: personCard(title, actorName, actorImage, snippet, t.cta),
+    text: t.text(actorName, title, snippet),
   }
 }
 
@@ -268,8 +307,10 @@ export function renderNotificationEmail(input: {
   actorImage?: string | null
   brandColor?: string
   brandName?: string
+  locale?: string
 }): NotificationEmailContent | null {
-  const title = input.postTitle || 'your post'
+  const copy = getEmailCopy(input.locale)
+  const title = input.postTitle || copy.notification.defaultTitle
   let card: NotificationEmailContent | null = null
   let preheader = ''
   const product = input.brandName ?? 'FeedLog'
@@ -277,23 +318,24 @@ export function renderNotificationEmail(input: {
 
   switch (input.typeKey) {
     case 'post.status_changed': {
-      const label = (STATUS_CONFIG[(input.to ?? 'open') as keyof typeof STATUS_CONFIG] ?? STATUS_CONFIG.open).label
-      card = statusChangeCard(title, input.to ?? 'open', input.note)
-      preheader = `"${title}" is now ${label}.`
+      const statusKey = ((input.to ?? 'open') in STATUS_CONFIG ? (input.to ?? 'open') : 'open') as PostStatus
+      const label = copy.notification.statusLabels[statusKey] ?? STATUS_CONFIG[statusKey].label
+      card = statusChangeCard(title, input.to ?? 'open', copy, input.note)
+      preheader = copy.notification.statusChanged.preheader(title, label)
       break
     }
     case 'post.admin_replied':
-      card = adminReplyCard(title, input.actorName ?? 'The team', input.actorImage, input.snippet ?? '')
-      preheader = `An official reply on "${title}".`
+      card = adminReplyCard(title, input.actorName ?? copy.notification.defaultTeam, input.actorImage, input.snippet ?? '', copy)
+      preheader = copy.notification.adminReplied.preheader(title)
       break
     case 'post.created':
-      card = newFeedbackCard(title, input.actorName ?? 'Someone', input.actorImage, input.snippet ?? '')
-      preheader = `New feedback on your board: "${title}".`
+      card = newFeedbackCard(title, input.actorName ?? copy.notification.defaultSomeone, input.actorImage, input.snippet ?? '', copy)
+      preheader = copy.notification.postCreated.preheader(title)
       manages = true
       break
     case 'post.user_commented':
-      card = userCommentCard(title, input.actorName ?? 'Someone', input.actorImage, input.snippet ?? '')
-      preheader = `A new reply on "${title}".`
+      card = userCommentCard(title, input.actorName ?? copy.notification.defaultSomeone, input.actorImage, input.snippet ?? '', copy)
+      preheader = copy.notification.userCommented.preheader(title)
       manages = true
       break
     default:
@@ -303,9 +345,16 @@ export function renderNotificationEmail(input: {
   const brand = normalizeBrandHex(input.brandColor)
   const preferencesUrl = input.typeKey === 'post.created' || input.typeKey === 'post.user_commented'
     ? input.preferencesUrl : undefined
-  const html = notificationShell(card.html.replaceAll('{{postUrl}}', escapeHtml(input.postUrl)), preheader, footerReasonFor(escapeHtml(product), manages), escapeHtml(product), preferencesUrl)
+  const html = notificationShell(
+    card.html.replaceAll('{{postUrl}}', escapeHtml(input.postUrl)),
+    preheader,
+    footerReasonFor(escapeHtml(product), manages, copy),
+    escapeHtml(product),
+    copy.common.manageNotifications,
+    preferencesUrl,
+  )
     .replaceAll('{{brand}}', brand)
     .replaceAll('{{brandFg}}', pickBrandForegroundHex(brand))
-  const text = `${card.text}\n\nView: ${input.postUrl}\n\n—\n${footerReasonFor(product, manages)}${preferencesUrl ? `\nManage email notifications: ${preferencesUrl}` : ''}`
+  const text = `${card.text}\n\n${copy.common.viewLinkPrefix}${input.postUrl}\n\n—\n${footerReasonFor(product, manages, copy)}${preferencesUrl ? `\n${copy.common.manageNotifications}: ${preferencesUrl}` : ''}`
   return { subject: card.subject, html, text }
 }

@@ -152,7 +152,11 @@
       "unsavedTitle": "有未保存的更改",
       "unsavedDescription": "你有未保存的更改。确定要离开吗?",
       "leave": "离开",
-      "stay": "留下"
+      "stay": "留下",
+      "saveSuccess": "草稿已保存",
+      "unpublishTitle": "撤下这条更新日志？",
+      "unpublishBody": "仅撤下已保存的更新日志，不会保存当前未提交的编辑。",
+      "unpublishSuccess": "更新日志已撤下"
     },
     "ai": {
       "title": "更新日志 AI 助手",
@@ -508,7 +512,8 @@
       "main": "主要",
       "settings": "工作区设置",
       "developer": "开发者",
-      "organizationSettings": "组织设置"
+      "organizationSettings": "组织设置",
+      "languagesSettings": "多语言"
     },
     "roadmap": {
       "title": "路线图",
@@ -678,6 +683,20 @@
         "system": "跟随系统",
         "light": "浅色",
         "dark": "深色"
+      },
+      "preview": {
+        "featureRequests": "功能建议",
+        "bugReports": "问题反馈",
+        "integrations": "集成扩展",
+        "welcomeTitle": "向 {name} 提交反馈",
+        "welcomeDescription": "欢迎提交任何问题反馈和功能建议——告诉我们怎样能让产品变得更好。",
+        "post1Title": "管理后台支持深色模式",
+        "post1Excerpt": "希望能增加深色主题，晚上看高亮度的后台界面太刺眼了。",
+        "post1Time": "约 22 小时前",
+        "post2Title": "新反馈提交时发送 Slack 通知",
+        "post2Excerpt": "希望每次有用户提交反馈时能收到 Slack 提醒，方便团队快速响应。",
+        "post2Time": "2 天前",
+        "statusUnderReview": "评估中"
       }
     },
     "guest": {
@@ -872,7 +891,8 @@
       "previewClosePanel": "关闭反馈",
       "previewReset": "重置预览",
       "previewHint": "预览操作不会修改设置。",
-      "customEntryHint": "通过自己的按钮打开反馈。"
+      "customEntryHint": "通过自己的按钮打开反馈。",
+      "previewTabLabel": "帮助"
     },
     "personal": {
       "profile": "个人资料",
@@ -895,7 +915,45 @@
       "saveError": "保存失败，修改尚未保存，请重试。",
       "unknown": "无法确认是否已保存，请重新读取设置后再操作。",
       "signInPrompt": "登录后即可管理你在当前工作区的邮件提醒。",
-      "membersOnly": "个人设置仅对当前工作区的成员开放。"
+      "membersOnly": "个人设置仅对当前工作区的成员开放。",
+      "languageSection": "语言与收件箱翻译",
+      "languageDesc": "配置个人后台界面语言，以及收件箱处理外语会话时的自动翻译偏好。",
+      "workingLanguage": "语言",
+      "workingLanguageDesc": "设置管理后台界面、收件箱翻译、反馈/路线图以及通知邮件使用的个人语言。",
+      "followUiLocale": "跟随当前浏览器 / 界面语言",
+      "inboxAutoTranslate": "自动翻译收件箱入站消息",
+      "inboxAutoTranslateDesc": "开启后自动将外语客户消息译为你的工作语言，并保留一键「查看原文」切换。",
+      "workingLanguageDefault": "跟随工作区默认（{lang}）"
+    },
+    "languages": {
+      "title": "多语言",
+      "subtitle": "设置工作区的默认语言以及对外启用的多语言列表。",
+      "loadFailed": "无法加载多语言设置。",
+      "saveFailed": "保存多语言设置失败。",
+      "saved": "多语言设置已保存。",
+      "autoFillSuccess": "已通过 AI 补齐启用语言的门户欢迎语与板块文案。",
+      "autoFillFailed": "AI 自动补齐失败，请检查翻译模型配置。",
+      "localesSection": "门户与内容支持语言",
+      "localesDesc": "选择访客可在公开门户和客服挂件中切换的语言。",
+      "defaultLocaleLabel": "默认回退语言",
+      "enabledLocalesLabel": "已启用语言（{count}）",
+      "defaultBadge": "默认",
+      "enableAll": "启用全部 12 种语言",
+      "glossarySection": "术语保护词表（Glossary）",
+      "glossaryDesc": "列表中的产品名、套餐名与技术名词在 AI 翻译时将保持原词不译。",
+      "glossaryPlaceholder": "输入受保护词条，例如 FeedLog 或 Growth Plan...",
+      "glossaryAdd": "添加词条",
+      "glossaryEmpty": "暂未配置保护词条。",
+      "portalI18nSection": "门户欢迎语与板块多语言",
+      "portalI18nDesc": "为每个已启用语言分别配置欢迎文案与反馈板块名称。",
+      "autoFillAi": "AI 一键补齐缺失翻译",
+      "autoFilling": "翻译中...",
+      "welcomeTitleLabel": "欢迎标题（{lang}）",
+      "welcomeDescLabel": "欢迎副标题（{lang}）",
+      "boardsLabel": "反馈板块（{lang}）",
+      "boardNamePlaceholder": "板块名称",
+      "boardDescPlaceholder": "板块描述",
+      "noBoards": "暂无反馈板块。"
     }
   },
   "seo": {
@@ -1015,7 +1073,8 @@
         "draft": "草稿",
         "published": "已发布",
         "archived": "已归档",
-        "hidden": "已隐藏"
+        "hidden": "已隐藏",
+        "needs_update": "有未上线修改"
       },
       "collection": {
         "createTitle": "新建分区",
@@ -1097,7 +1156,8 @@
           "indexing": "正在建立或更新索引，完成后最新保存的内容将可用于高级搜索。",
           "ready": "最新保存的内容已完成索引，可用于高级搜索。",
           "failed": "最新保存的内容索引失败，点击「保存」重试，以支持高级搜索。"
-        }
+        },
+        "publishSuccess": "文章发布成功"
       },
       "publishTitle": "发布这篇文章？",
       "bulkPublishTitle": "发布选中的 {n} 篇文章？",
@@ -1323,7 +1383,7 @@
     "assignedTakeoverHint": "当前由 {name} 跟进，请先接管此会话后再回复用户。",
     "snoozedNoteOnly": "稍后处理中 · 恢复后可回复",
     "snoozedUntilNoteOnly": "暂缓至 {time} · 恢复后可回复",
-    "sendingAssignsToYou": "发送回复将自动认领此会话",
+    "sendingAssignsToYou": "回复后，此会话会自动指派给你。",
     "snoozeAssignsToYou": "稍后处理将自动指派给你。",
     "moreActions": "更多操作",
     "setNormalPriority": "设为普通优先级",
@@ -1444,7 +1504,8 @@
       "codex": "安装 Codex 后，运行这些命令添加 FeedLog，并在浏览器中登录。如果添加服务器时已经完成登录，可以跳过 login 命令。",
       "cursor": "点击 Add to Cursor 并在 Cursor 中确认安装。当客户端请求授权时，在浏览器中登录 FeedLog 并选择授权组织。",
       "other": "对于使用 mcpServers 格式的客户端，将此配置合并到 MCP 配置文件中。客户端需要支持远程 HTTP MCP 和浏览器 OAuth 授权。连接 FeedLog 后，登录并选择授权组织。"
-    }
+    },
+    "consentPageTitle": "授权 FeedLog 访问"
   },
   "markdownEditor": {
     "loading": "正在加载编辑器…",
@@ -1502,7 +1563,24 @@
     "task": "任务列表",
     "enterCode": "输入代码",
     "insertRowAt": "在第 {index} 行上方插入",
-    "insertColumnAt": "在第 {index} 列左侧插入"
+    "insertColumnAt": "在第 {index} 列左侧插入",
+    "cropAndUpload": "裁剪并上传",
+    "imageLink": "图片链接",
+    "enterLink": "请输入链接...",
+    "save": "保存",
+    "fullscreen": "全屏",
+    "pageFullscreen": "页面全屏",
+    "editLink": "编辑链接",
+    "unlink": "取消链接",
+    "openLink": "打开链接",
+    "linkActions": "链接操作",
+    "restore": "还原",
+    "expand": "放大",
+    "close": "关闭",
+    "removeImage": "删除图片",
+    "chooseImage": "选择图片",
+    "cropPreview": "裁剪预览",
+    "cropError": "无法读取或裁剪图片"
   },
   "onboarding": {
     "guide": {
@@ -1568,9 +1646,9 @@
       "confirmDescription": "关闭后，Agent 将无法使用「{name}」中的内容回答用户，可能降低回答质量。是否确认关闭？",
       "confirmOff": "确认关闭",
       "add": "Add",
-      "open": "Open",
-      "aiReference": "AI Reference",
-      "referenceFor": "AI Reference: {name}",
+      "open": "打开",
+      "aiReference": "AI 引用",
+      "referenceFor": "AI 引用：{name}",
       "referenceHint": "允许 AI 检索、读取并引用这些内容。"
     },
     "ui": {
@@ -1938,7 +2016,7 @@
       "add": "添加",
       "sourceType": "来源",
       "websites": "网站",
-      "websiteSources": "Website Source",
+      "websiteSources": "网站来源",
       "viewHelpCenter": "查看帮助中心",
       "articleCount": "{count} 篇文章",
       "sourceCount": "{count} 个源",
@@ -1964,6 +2042,121 @@
       "crawlSettings": "抓取设置",
       "searchPages": "搜索页面标题或地址",
       "publishedAt": "上线时间"
+    }
+  },
+  "multilingual": {
+    "collection": {
+      "translations": "多语言翻译"
+    },
+    "editor": {
+      "writingLanguage": "撰写语言",
+      "translate": "翻译",
+      "retranslate": "重新翻译",
+      "saveTranslation": "保存译文",
+      "publishTranslation": "发布译文",
+      "publishAllReady": "一键发布待审译文",
+      "bulkPublishedResult": "已发布 {n} 篇译文",
+      "sourceReference": "原文参考",
+      "emptyTranslationHint": "暂无译文，可点击“翻译”生成或手动编写。",
+      "translationsCount": "{published}/{total} 种语言",
+      "readyToReviewCount": "{n} 待校对",
+      "mismatchTitle": "检测到语言可能不匹配",
+      "mismatchBody": "当前选择的是 {selected}，但内容看起来像是 {detected}。",
+      "keepAndPublish": "保持 {selected} 并发布",
+      "switchAndPublish": "切换为 {detected} 并发布",
+      "states": {
+        "source": "源语言",
+        "not_translated": "未翻译",
+        "queued": "排队中",
+        "translating": "翻译中",
+        "ready_to_check": "待校对",
+        "up_to_date": "已上线",
+        "out_of_sync": "待更新",
+        "failed": "失败",
+        "manual": "已自定义",
+        "draft": "草稿"
+      },
+      "switchLocale": "切换为 {detected}",
+      "publishChanges": "更新上线",
+      "translationPublished": "译文已上线",
+      "translationUnpublished": "译文已下线",
+      "unpublishLocaleTitle": "下线 {lang} 版本？",
+      "unpublishLocaleBody": "下线后，使用 {lang} 访问的用户将自动回退展示默认语言，直到您再次发布该译文。"
+    },
+    "portal": {
+      "fallbackBanner": "当前暂无{requested}版本，已为您展示{fallback}内容。"
+    },
+    "feedback": {
+      "translatedAuto": "自动翻译",
+      "translatedFrom": "翻译自{lang}",
+      "showOriginal": "查看原文",
+      "showTranslation": "查看译文"
+    },
+    "inbox": {
+      "customerLanguage": "客户语言",
+      "autoDetect": "自动识别",
+      "translateTo": "翻译为{lang}",
+      "translating": "翻译中…",
+      "autoTranslateOnSend": "发送时自动翻译",
+      "clearPreview": "清除预览",
+      "deliveredPreview": "客户将收到（{lang}）：",
+      "viewStaffOriginal": "查看我写的原文（{lang}）",
+      "viewDelivered": "查看实际发出内容（{lang}）",
+      "translatedFrom": "翻译自{lang}",
+      "customerLangPill": "客户语言：{lang}",
+      "setCustomerLang": "设置客户语言",
+      "myLangShort": "我的语言：{lang}",
+      "myLangHint": "我的语言：{lang}",
+      "customerLangMenuTitle": "客户语言（识别有误可手动修正）",
+      "customerLangUpdated": "已将客户语言修正为{lang}",
+      "autoTranslateIncoming": "自动翻译消息",
+      "chooseTargetLang": "选择翻译目标语言",
+      "previewHeader": "已译为{lang}（可直接编辑微调）",
+      "retryTranslate": "重译",
+      "useInReply": "填入回复框",
+      "sendTranslation": "直接发送译文",
+      "appliedTranslationHint": "已填入{lang}译文，发送后将缓存译文便于历史查阅",
+      "restoreOriginal": "恢复原文",
+      "translateDraftFailed": "译文生成失败，请稍后重试。",
+      "sentIn": "以{lang}发送",
+      "sentOriginalToggle": "已发原文（{lang}）· 查看{myLang}",
+      "originalToggle": "原文（{lang}）· 查看译文",
+      "showOriginals": "显示原文",
+      "showingOriginals": "显示原文中",
+      "transformedTo": "已译为{lang}",
+      "viewOriginal": "查看原文",
+      "undo": "撤销",
+      "originalDraftTitle": "原文内容",
+      "editCustomerLang": "修改客户语言",
+      "tabOriginal": "原文",
+      "discardTranslation": "放弃译文",
+      "searchLanguage": "搜索语言…",
+      "noLanguageFound": "未找到匹配语言",
+      "autoTranslateReplies": "自动翻译回复",
+      "autoTranslateRepliesDesc": "发送前自动译为{lang}",
+      "nudgeCustomerLang": "对方正在使用{lang}，",
+      "nudgeEnableAuto": "开启自动翻译",
+      "nudgeDismiss": "关闭提示",
+      "replyAutoTranslatePlaceholder": "输入回复…（发送时将自动译为{lang}）"
+    },
+    "sync": {
+      "btn": "一键翻译同步",
+      "syncing": "翻译中…",
+      "dialogTitle": "从{lang}一键翻译同步",
+      "dialogDesc": "AI 译文将先写入前端草稿供您审阅和微调，点击保存或发布后才会提交到后端。",
+      "targetLabel": "目标语言（已选 {selected}/{total}）",
+      "selectAll": "全选",
+      "deselectAll": "取消全选",
+      "willOverwrite": "将覆盖当前草稿",
+      "confirmBtn": "翻译 {count} 种语言",
+      "stateUnsaved": "待保存",
+      "stateReady": "已填写",
+      "stateEmpty": "未填写",
+      "reviewHint": "译文已同步至前端草稿，点击下方语言审阅后再保存或发布：",
+      "syncedToast": "已翻译 {count} 种语言至前端草稿，审阅后请保存或发布。",
+      "partialFailed": "有 {count} 种语言翻译失败。",
+      "failed": "翻译失败，请稍后重试。",
+      "incompleteLocale": "请补全{lang}的标题和正文，或将两者都清空。"
     }
   }
 }

@@ -1,5 +1,9 @@
-import { eq, and, desc, sql } from 'drizzle-orm'
+import { eq, and, desc, sql, inArray } from 'drizzle-orm'
 import { post, postSearch, user } from '#layers/feedlog/server/db/schemas'
+import { computeTranslationHash, readCachedTranslations, translateWithCache } from '#layers/feedlog/server/lib/translation'
+import { resolveReadTranslationContext } from '#layers/feedlog/server/utils/read-translation'
+import { normalizeLocale } from '#layers/feedlog/shared/constants/locales'
+import { generateExcerpt } from '#layers/feedlog/shared/utils/markdown'
 
 // GET /api/admin/posts/search — Admin feedback search, semantic within the active
 // filters (no threshold → nearest-N, consistent with the similar-posts search), with a pg_trgm
@@ -14,31 +18,78 @@ export default defineEventHandler(async (event): Promise<PagePaginatedList<PostL
   const query = getQuery(event)
   const q = ((query.q as string | undefined) ?? '').trim()
   const filter = parsePostFilter(query, orgId)
+  const locale = typeof query.locale === 'string' ? query.locale : undefined
+  const targetLocale = normalizeLocale(locale)
+  const translate = await resolveReadTranslationContext(event, orgId, locale, { public: false, isMember: true })
 
   const db = useDB()
 
-  const flat = (rows: Array<{
+  const flat = async (rows: Array<{
     id: string; slug: string; title: string; excerpt: string | null; status: string
     boardId: string | null; voteCount: number; commentCount: number; mergedCount: number
     authorId: string; authorName: string | null; authorImage: string | null
     authorIsAnonymous: boolean | null; createdAt: Date
-  }>): PagePaginatedList<PostListItem> => ({
-    data: rows.map(r => ({
-      id: r.id,
-      slug: r.slug,
-      title: r.title,
-      excerpt: r.excerpt,
-      status: r.status,
-      boardId: r.boardId,
-      voteCount: r.voteCount,
-      commentCount: r.commentCount,
-      mergedCount: r.mergedCount,
-      hasVoted: false,
-      author: { id: r.authorId, name: r.authorName, image: r.authorImage, isAnonymous: !!r.authorIsAnonymous },
-      createdAt: r.createdAt,
-    })),
-    pagination: { page: 1, pageSize: rows.length, total: rows.length },
-  })
+  }>): Promise<PagePaginatedList<PostListItem>> => {
+    let cachedTranslations = new Map<string, { sourceLocale: string | null; payload: { title?: string; excerpt?: string | null } }>()
+    if (targetLocale && rows.length > 0) {
+      const fullRows = await db
+        .select({ id: post.id, title: post.title, content: post.content, excerpt: post.excerpt })
+        .from(post)
+        .where(and(eq(post.orgId, orgId), inArray(post.id, rows.map(r => r.id))))
+      const hashes = new Map(fullRows.map(r => [r.id, computeTranslationHash({ title: r.title, content: r.content })]))
+      cachedTranslations = translate.allowTranslate
+        ? await translateWithCache({
+            db,
+            orgId,
+            entityType: 'post',
+            targetLocale,
+            glossary: translate.glossary,
+            context: 'Product feedback post',
+            items: fullRows.map(r => ({
+              id: r.id,
+              sourceHash: hashes.get(r.id)!,
+              fields: { title: r.title, content: r.content, ...(r.excerpt ? { excerpt: r.excerpt } : {}) },
+              buildPayload: f => ({
+                ...(f.title !== undefined ? { title: f.title } : {}),
+                ...(f.content !== undefined ? { content: f.content } : {}),
+                ...(f.content ? { excerpt: f.excerpt ?? generateExcerpt(f.content) } : {}),
+              }),
+            })),
+          }).catch(() => new Map())
+        : await readCachedTranslations(db, 'post', fullRows.map(r => r.id), targetLocale, hashes).catch(() => new Map())
+    }
+
+    return {
+      data: rows.map((r) => {
+        const cached = cachedTranslations.get(r.id)
+        return {
+          id: r.id,
+          slug: r.slug,
+          title: r.title,
+          excerpt: r.excerpt,
+          status: r.status,
+          boardId: r.boardId,
+          voteCount: r.voteCount,
+          commentCount: r.commentCount,
+          mergedCount: r.mergedCount,
+          hasVoted: false,
+          author: { id: r.authorId, name: r.authorName, image: r.authorImage, isAnonymous: !!r.authorIsAnonymous },
+          createdAt: r.createdAt.toISOString(),
+          ...(targetLocale && cached
+            ? {
+                translation: {
+                  locale: targetLocale,
+                  sourceLocale: cached.sourceLocale,
+                  title: cached.payload.title,
+                  excerpt: cached.payload.excerpt ?? null,
+                },
+              }
+            : {}),
+        }
+      }),
+      pagination: { page: 1, pageSize: rows.length, total: rows.length },
+    }
+  }
 
   const embedding = q ? await embedQueryOrNull(q) : null
 

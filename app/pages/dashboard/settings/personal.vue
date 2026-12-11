@@ -57,7 +57,10 @@ function setEnabled(value: boolean) {
 }
 
 function reset() {
-  if (preferences.value && !busy.value) setEnabled(preferences.value.notifications.staff_feedback_email_enabled)
+  if (!preferences.value || busy.value) return
+  clearTimeout(savedTimer)
+  applyPreferences(preferences.value)
+  state.value = 'ready'
 }
 
 async function save() {
@@ -88,7 +91,7 @@ async function save() {
     try {
       const result = await useApiFetch<MemberPreferenceResponse>('/api/me/preferences', { retry: 0, timeout: 10000 })
       if (current !== generation) return
-      preferences.value = result
+      applyPreferences(result)
       if (result.notifications.staff_feedback_email_enabled === value) showSaved()
       else state.value = 'saveError'
     }

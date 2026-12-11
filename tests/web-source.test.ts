@@ -493,7 +493,8 @@ test('knowledge keeps disabled and internal help articles manageable without cha
   const key = process.env.OPENAI_API_KEY
   process.env.OPENAI_API_KEY = 'fixture'
   try {
-    await db.exec(`CREATE TABLE help_article(id uuid,org_id text,collection_id uuid,position int DEFAULT 0,title text,short_id text,slug text,ai_enabled boolean,published_at timestamptz,updated_at timestamptz DEFAULT now(),status text)`)
+    await db.exec(`CREATE TABLE help_article(id uuid,org_id text,collection_id uuid,position int DEFAULT 0,title text,short_id text,slug text,ai_enabled boolean,published_at timestamptz,updated_at timestamptz DEFAULT now(),status text);
+      CREATE TABLE help_article_locale(article_id uuid,locale varchar(16),title text NOT NULL DEFAULT '',content text NOT NULL DEFAULT '',status text);`)
     const first = randomUUID(), second = randomUUID(), foreignCollection = randomUUID()
     await pool.query(`INSERT INTO help_collection(id,org_id,name,position) VALUES($1,$3,'Getting started',0),($2,$3,'Account',1),($4,'another-org','Private',0)`, [first, second, orgId, foreignCollection])
     for (const [position, status] of ['published', 'draft', 'archived'].entries()) await pool.query('INSERT INTO help_article(id,org_id,collection_id,position,title,short_id,slug,ai_enabled,status) VALUES($1,$2,$4,$5,$3,$3,$3,false,$3)', [randomUUID(), orgId, status, position === 2 ? second : first, position])

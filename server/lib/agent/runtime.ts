@@ -3,8 +3,9 @@ import { Pool, type PoolClient } from 'pg'
 import { Memory } from '@mastra/memory'
 import { MastraCompositeStore } from '@mastra/core/storage'
 import { BoundedMemoryPG } from './memory-store'
-import { createError, type H3Event } from 'h3'
+import { createError, getHeader, type H3Event } from 'h3'
 import type { Content, PageContext } from '../../../shared/agent/content'
+import { normalizeLanguageCode } from '../../../shared/constants/locales'
 import { stripMarkdown } from '../../../shared/utils/markdown'
 import { CONVERSATION_RETENTION_DEFAULT_DAYS } from '../../../shared/constants/conversation'
 import { HANDOFF_NOTICES, handoffNotice, isSystemHandoffReason } from '../../../shared/inbox/state'
@@ -59,9 +60,11 @@ export async function widgetActor(event: H3Event) {
   const { pool } = agentRuntime(event)
   const { rows: [settings] } = await pool.query('SELECT enabled,conversation_retention_days FROM organization_widget WHERE org_id=$1', [orgId])
   if (settings?.enabled === false) agentError(403, 'widget_disabled', 'Widget is not enabled')
-  return { session, orgId, customerId: session.user.id, requestOrigin: getRequestURL(event).origin, retentionDays: settings?.conversation_retention_days ?? CONVERSATION_RETENTION_DEFAULT_DAYS }
+  const acceptLang = getHeader(event, 'accept-language')?.split(',')[0]?.split(';')[0]
+  const customerLocale = normalizeLanguageCode(getHeader(event, 'x-feedlog-locale') ?? acceptLang) ?? undefined
+  return { session, orgId, customerId: session.user.id, requestOrigin: getRequestURL(event).origin, customerLocale, retentionDays: settings?.conversation_retention_days ?? CONVERSATION_RETENTION_DEFAULT_DAYS }
 }
-export type Actor = Awaited<ReturnType<typeof widgetActor>>
+export type Actor = Omit<Awaited<ReturnType<typeof widgetActor>>, 'customerLocale'> & { customerLocale?: string }
 
 export async function transaction<T>(runtime: Pick<AgentRuntime, 'pool'> & Partial<Pick<AgentRuntime, 'publishInboxEvent'>>, fn: (client: PoolClient) => Promise<T>, repeatableRead = false): Promise<T> {
   const client = await runtime.pool.connect()
@@ -83,7 +86,16 @@ export async function lockConversation(client: PoolClient, id: string, actor: Ac
   if (!row) agentError(404, 'conversation_not_found', 'Conversation not found')
   return row
 }
-export async function appendItem(client: PoolClient, input: { id: string; conversationId: string; author: 'customer' | 'agent' | 'staff' | 'internal_note' | 'system'; userId?: string; content: Content; context?: PageContext | null; runId?: string; requestHash?: string }) {
+export async function appendItem(client: PoolClient, input: {
+  id: string
+  conversationId: string
+  author: 'customer' | 'agent' | 'staff' | 'internal_note' | 'system'
+  userId?: string
+  content: Content
+  context?: PageContext | null
+  runId?: string
+  requestHash?: string
+}) {
   const preview = stripMarkdown(input.content.parts.map(part => part.type === 'text' ? part.text : 'title' in part ? part.title : '').join(' ')).slice(0, 200) || 'Image'
   const internal = input.author === 'system' || input.author === 'internal_note'
   const bumpStaffActivity = input.author !== 'system'

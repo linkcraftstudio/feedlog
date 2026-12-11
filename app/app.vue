@@ -44,6 +44,7 @@ useSeoMeta({
   twitterCard: 'summary_large_image',
 })
 
+const route = useRoute()
 const localeHead = useLocaleHead()
 
 // i18n emits hreflang/canonical/og:url as relative paths (empty for the
@@ -56,7 +57,7 @@ const absoluteSeoUrl = (href?: string) => {
   catch { return href }
 }
 const seoLink = computed(() =>
-  (localeHead.value.link ?? []).map(l =>
+  (localeHead.value.link ?? []).filter(l => !(route.meta.publishedLocaleLinks && l.rel === 'alternate')).map(l =>
     (l.rel === 'alternate' || l.rel === 'canonical') && typeof l.href === 'string'
       ? { ...l, href: absoluteSeoUrl(l.href) }
       : l))

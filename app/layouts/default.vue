@@ -90,35 +90,35 @@ watch(() => route.path, () => { mobileNavOpen.value = false })
     <!-- Top navigation bar -->
     <header class="fixed top-0 left-0 right-0 z-50 border-b border-border bg-background/80 backdrop-blur-md w-full transition-colors duration-300">
       <!-- Main bar -->
-      <div class="h-14 md:h-20 flex items-center justify-between px-4 md:px-6 lg:px-10">
+      <div class="h-14 md:h-20 flex items-center justify-between gap-2 px-3 sm:px-4 md:px-6 xl:px-10">
         <!-- Left: Hamburger (mobile) + Logo + Navigation (desktop) -->
-        <div class="flex items-center gap-3 md:gap-10">
+        <div class="flex min-w-0 items-center gap-2 sm:gap-3 lg:gap-5 xl:gap-10">
           <!-- Mobile hamburger -->
           <button
-            class="md:hidden w-9 h-9 flex items-center justify-center rounded-lg hover:bg-secondary transition-colors text-muted-foreground"
+            class="lg:hidden w-9 h-9 shrink-0 flex items-center justify-center rounded-lg hover:bg-secondary transition-colors text-muted-foreground"
             @click="mobileNavOpen = !mobileNavOpen"
           >
             <Icon :name="mobileNavOpen ? 'lucide:x' : 'lucide:menu'" size="20" />
           </button>
 
-          <AppBrand />
+          <AppBrand class="min-w-0 shrink" />
 
-          <nav class="hidden md:flex items-center gap-8">
+          <nav class="hidden lg:flex shrink-0 items-center gap-4 xl:gap-8">
             <NuxtLink
               v-for="item in navItems"
               :key="item.to"
               :to="localePath(item.to)"
-              class="flex items-center text-sm font-bold tracking-wide text-muted-foreground hover:text-foreground transition-colors"
+              class="flex shrink-0 items-center whitespace-nowrap text-sm font-bold tracking-wide text-muted-foreground hover:text-foreground transition-colors"
               active-class="!text-primary"
             >
-              <Icon :name="item.icon" size="18" class="mr-2" />
+              <Icon :name="item.icon" size="18" class="mr-1.5 xl:mr-2 shrink-0" />
               {{ $t(item.key) }}
             </NuxtLink>
           </nav>
         </div>
 
         <!-- Right side -->
-        <div class="flex items-center gap-3 md:gap-4 lg:gap-6">
+        <div class="flex shrink-0 items-center gap-1 sm:gap-2 lg:gap-3 xl:gap-5">
           <ThemeSwitcher />
           <LocaleSwitcher />
 
@@ -128,7 +128,7 @@ watch(() => route.path, () => { mobileNavOpen.value = false })
             v-if="canEnterDashboard"
             as-child
             variant="secondary"
-            class="hidden md:inline-flex"
+            class="hidden xl:inline-flex"
           >
             <NuxtLink :to="localePath('/dashboard')">
               <Icon name="lucide:layout-dashboard" size="18" />
@@ -139,7 +139,7 @@ watch(() => route.path, () => { mobileNavOpen.value = false })
           <NuxtLink
             v-if="canEnterDashboard"
             :to="localePath('/dashboard')"
-            class="md:hidden w-9 h-9 flex items-center justify-center rounded-lg hover:bg-secondary transition-colors text-muted-foreground"
+            class="xl:hidden w-9 h-9 flex items-center justify-center rounded-lg hover:bg-secondary transition-colors text-muted-foreground"
           >
             <Icon name="lucide:layout-dashboard" size="20" />
           </NuxtLink>
@@ -195,7 +195,7 @@ watch(() => route.path, () => { mobileNavOpen.value = false })
 
       <!-- Mobile expandable nav row -->
       <div
-        class="md:hidden overflow-hidden transition-all duration-200 ease-in-out"
+        class="lg:hidden overflow-hidden transition-all duration-200 ease-in-out"
         :style="{ maxHeight: mobileNavOpen ? '120px' : '0px' }"
       >
         <nav class="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 px-4 py-2.5 min-h-12 border-t border-border/50">

@@ -1,8 +1,21 @@
 <script setup lang="ts">
+import type { PostUpdatedEvent } from '~/components/post/PostDetail.vue'
+import { resolveLocalizedWelcome } from '#layers/feedlog/shared/utils/multilingual'
+
 usePageOg({ kind: 'home' })
+const { locale } = useI18n()
 const portalOrg = usePortalOrg() // for the sr-only <h1> below
+const feedbackTranslations = useFeedbackTranslations()
 const branding = computed(() => portalOrg.value.branding)
-const hasWelcome = computed(() => branding.value.welcomeTitle || branding.value.welcomeDescription)
+const baseWelcome = computed(() => resolveLocalizedWelcome(branding.value, portalOrg.value.multilingual, locale.value))
+const localizedWelcome = computed(() => {
+  const active = feedbackTranslations.activeLocale.value
+  if (portalOrg.value.multilingual.portalI18n[active]?.welcomeTitle || active === portalOrg.value.multilingual.defaultLocale) {
+    return baseWelcome.value
+  }
+  return feedbackTranslations.getWelcome(baseWelcome.value.welcomeTitle, baseWelcome.value.welcomeDescription)
+})
+const hasWelcome = computed(() => localizedWelcome.value.welcomeTitle || localizedWelcome.value.welcomeDescription)
 
 // Auth & login modal
 const { data: session } = useAuthSession()
@@ -20,7 +33,10 @@ const boardStore = useBoardStore()
 // Portal counts belong to this view; dialogs and other pages use unfiltered metadata.
 const boards = ref<BoardItem[]>([])
 const totalPostCount = ref(0)
-const boardMap = computed(() => new Map(boards.value.map(board => [board.id, board.name])))
+function boardDisplayName(board: BoardItem) {
+  return feedbackTranslations.getBoardName(board.id, board.name)
+}
+const boardMap = computed(() => new Map(boards.value.map(board => [board.id, boardDisplayName(board)])))
 
 // Currently selected board and sort order
 const route = useRoute()
@@ -62,7 +78,7 @@ let countSequence = 0
 async function refreshBoardCounts() {
   const current = ++countSequence
   const result = await useApiFetch<{ data: BoardItem[]; totalPostCount: number }>('/api/boards', {
-    query: { status: statusList.value?.join(',') || undefined },
+    query: { status: statusList.value?.join(',') || undefined, locale: locale.value },
   })
   if (current !== countSequence) return
   boards.value = result.data
@@ -93,6 +109,7 @@ async function fetchPosts(cursor?: string) {
       sort: sort.value,
       pageSize: 10,
       cursor,
+      locale: locale.value,
     },
   })
   return data
@@ -102,6 +119,35 @@ async function fetchPosts(cursor?: string) {
 const initialData = await fetchPosts()
 posts.value = initialData.data
 nextCursor.value = initialData.pagination.nextCursor
+feedbackTranslations.seedFromSsr('post', posts.value)
+
+function requestPortalChromeTranslations() {
+  if (!import.meta.client) return
+  if (boards.value.length) {
+    void feedbackTranslations.requestBoards(boards.value)
+  }
+  const active = feedbackTranslations.activeLocale.value
+  if (!portalOrg.value.multilingual.portalI18n[active]?.welcomeTitle) {
+    void feedbackTranslations.requestPortalWelcome(baseWelcome.value.welcomeTitle, baseWelcome.value.welcomeDescription)
+  }
+}
+
+onMounted(() => requestPortalChromeTranslations())
+watch([() => boards.value.map(b => b.id).join(','), locale], () => requestPortalChromeTranslations())
+
+function postDisplayTitle(p: PostListItem) {
+  if (!feedbackTranslations.isShowingTranslation('post', p.id, { title: p.title, excerpt: p.excerpt })) return p.title
+  const entry = feedbackTranslations.getEntry('post', p.id)
+  if (entry?.status === 'ready' && entry.payload?.title) return entry.payload.title
+  return p.title
+}
+
+function postDisplayExcerpt(p: PostListItem) {
+  if (!feedbackTranslations.isShowingTranslation('post', p.id, { title: p.title, excerpt: p.excerpt })) return p.excerpt
+  const entry = feedbackTranslations.getEntry('post', p.id)
+  if (entry?.status === 'ready' && entry.payload?.excerpt !== undefined) return entry.payload.excerpt
+  return p.excerpt
+}
 
 const searchQuery = ref('')
 const searching = ref(false)
@@ -125,6 +171,7 @@ async function refreshPosts() {
     if (current !== postSequence) return
     posts.value = result.data
     nextCursor.value = result.pagination?.nextCursor ?? null
+    feedbackTranslations.seedFromSsr('post', result.data)
   } finally {
     if (current === postSequence) {
       searching.value = false
@@ -164,6 +211,7 @@ async function loadMore() {
     if (current !== postSequence) return
     posts.value.push(...data.data)
     nextCursor.value = data.pagination.nextCursor
+    feedbackTranslations.seedFromSsr('post', data.data)
   } finally {
     loadingMore.value = false
   }
@@ -241,7 +289,7 @@ function openPostDetail(item: PostListItem) {
 }
 
 // Local update handlers
-function onPostUpdated(updated: { id: string; status?: string; boardId?: string | null; [key: string]: any }) {
+function onPostUpdated(updated: PostUpdatedEvent) {
   const idx = posts.value.findIndex(p => p.id === updated.id)
   if (idx === -1) return
 
@@ -298,8 +346,9 @@ async function handleVote(post: PostListItem) {
 </script>
 
 <template>
-  <!-- Sr-only H1: the board layout has no visible page title, but SEO needs one. -->
-  <h1 class="sr-only">{{ portalOrg.name }} Feedback</h1>
+  <div class="contents">
+    <!-- Sr-only H1: the board layout has no visible page title, but SEO needs one. -->
+  <h1 class="sr-only">{{ $t('seo.portalTitle', { name: portalOrg.name }) }}</h1>
 
   <!-- Sidebar: Boards -->
   <aside class="w-full md:w-[280px] shrink-0 space-y-8">
@@ -330,7 +379,7 @@ async function handleVote(post: PostListItem) {
             : 'bg-card text-muted-foreground border-border hover:border-primary hover:text-foreground'"
           @click="selectBoard(b.id)"
         >
-          {{ b.name }}
+          {{ boardDisplayName(b) }}
           <span class="text-xs opacity-70">{{ b.postCount ?? 0 }}</span>
         </button>
           </nav>
@@ -374,7 +423,7 @@ async function handleVote(post: PostListItem) {
         >
           <div class="flex items-center gap-3">
             <Icon name="lucide:folder" size="18" />
-            <span>{{ b.name }}</span>
+            <span>{{ boardDisplayName(b) }}</span>
           </div>
           <span
             class="text-xs px-2 py-0.5 rounded-full font-bold"
@@ -404,8 +453,8 @@ async function handleVote(post: PostListItem) {
   <section class="flex-1 min-w-0 flex flex-col gap-6">
     <PortalWelcomeBlock
       v-if="hasWelcome"
-      :title="branding.welcomeTitle"
-      :description="branding.welcomeDescription"
+      :title="localizedWelcome.welcomeTitle"
+      :description="localizedWelcome.welcomeDescription"
       :editable="canEditPortal"
     />
 
@@ -499,7 +548,7 @@ async function handleVote(post: PostListItem) {
           <!-- Title -->
           <div class="flex items-center gap-2 mb-1.5">
             <h3 class="font-heading text-lg font-bold leading-tight truncate">
-              {{ p.title }}
+              {{ postDisplayTitle(p) }}
             </h3>
             <!-- <span v-if="p.mergedCount > 0" class="inline-flex items-center gap-0.5 text-[10px] font-bold text-muted-foreground bg-secondary px-1.5 py-0.5 rounded shrink-0">
               <Icon name="lucide:git-merge" size="10" /> {{ p.mergedCount }}
@@ -508,8 +557,47 @@ async function handleVote(post: PostListItem) {
 
           <!-- Excerpt -->
           <p class="text-sm text-muted-foreground line-clamp-2 break-words">
-            {{ p.excerpt }}
+            {{ postDisplayExcerpt(p) }}
           </p>
+
+          <div
+            v-if="feedbackTranslations.isTranslating('post', p.id)"
+            class="mt-1.5 flex items-center gap-1.5 text-[11px] text-muted-foreground"
+            @click.stop
+          >
+            <Icon name="lucide:loader-2" size="12" class="animate-spin" />
+            <span>{{ $t('multilingual.inbox.translating') }}</span>
+          </div>
+          <div
+            v-else-if="feedbackTranslations.isShowingTranslation('post', p.id, { title: p.title, excerpt: p.excerpt })"
+            class="mt-1.5 flex items-center gap-1.5 text-[11px] text-muted-foreground"
+            @click.stop
+          >
+            <Icon name="lucide:languages" size="12" class="shrink-0" />
+            <span>{{ feedbackTranslations.formatBadgeLabel('post', p.id, { title: p.title, excerpt: p.excerpt }) }}</span>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              class="cursor-pointer underline-offset-2 transition-colors hover:text-foreground hover:underline"
+              @click="feedbackTranslations.toggleOriginal('post', p.id)"
+            >
+              {{ $t('multilingual.feedback.showOriginal') }}
+            </button>
+          </div>
+          <div
+            v-else-if="feedbackTranslations.canTranslate('post', p.id, { title: p.title, excerpt: p.excerpt })"
+            class="mt-1.5 flex items-center gap-1.5 text-[11px] text-muted-foreground"
+            @click.stop
+          >
+            <button
+              type="button"
+              class="inline-flex cursor-pointer items-center gap-1.5 underline-offset-2 transition-colors hover:text-foreground hover:underline"
+              @click="feedbackTranslations.translatePost(p)"
+            >
+              <Icon name="lucide:languages" size="12" class="shrink-0" />
+              <span>{{ feedbackTranslations.targetLanguageLabel }}</span>
+            </button>
+          </div>
 
           <!-- Bottom meta -->
           <div class="flex items-center gap-4 mt-3 text-xs text-muted-foreground font-medium">
@@ -546,13 +634,14 @@ async function handleVote(post: PostListItem) {
   <!-- Post detail modal -->
   <PostDetailModal v-model:open="showDetail" :slug="detailSlug" @updated="onPostUpdated" @deleted="onPostDeleted" />
 
-  <!-- Submit feedback modal -->
-  <SubmitModal
-    v-model:open="showSubmit"
-    :default-board-id="activeBoardId ?? undefined"
-    :prefill="submitPrefill"
-    @created="onPostCreated"
-  />
+    <!-- Submit feedback modal -->
+    <SubmitModal
+      v-model:open="showSubmit"
+      :default-board-id="activeBoardId ?? undefined"
+      :prefill="submitPrefill"
+      @created="onPostCreated"
+    />
+  </div>
 </template>
 
 <style scoped>

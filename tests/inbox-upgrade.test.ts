@@ -12,6 +12,10 @@ const migrationsFolder = process.env.INBOX_MIGRATIONS_DIR ?? 'server/db/migratio
 const url = process.env.DATABASE_URL ?? ''
 assert.match(url, /@(?:localhost|127\.0\.0\.1):\d+\/feedlog_inbox_mvp$/)
 
+function pickKeys(row: Record<string, unknown>, reference: Record<string, unknown>) {
+  return Object.fromEntries(Object.keys(reference).map(key => [key, row[key]]))
+}
+
 for (const baseline of ['legacy', 'main']) test(`upgrade from ${baseline} preserves existing rows and rerunning migrations is safe`, async () => {
   const admin = new Pool({ connectionString: url })
   const database = `feedlog_inbox_mvp_upgrade_${Date.now()}`
@@ -49,16 +53,17 @@ for (const baseline of ['legacy', 'main']) test(`upgrade from ${baseline} preser
     const [conversation] = await connection`SELECT row_to_json(c) AS row FROM conversation c WHERE id=${id}`
     const { status, priority, state_due_at, customer_read_seq, ...oldConversation } = conversation!.row
     assert.equal(customer_read_seq, 0)
-    assert.deepEqual(oldConversation, before.conversation)
+    // Later migrations may add columns; every pre-existing value must survive.
+    assert.deepEqual(pickKeys(oldConversation, before.conversation), before.conversation)
     assert.deepEqual([status, priority, state_due_at], ['ai_handling', 0, null])
     const [item] = await connection`SELECT row_to_json(i) AS row FROM conversation_item i WHERE id='upgrade-message'`
     const { request_hash, ...oldItem } = item!.row
     assert.equal(request_hash, null)
-    assert.deepEqual(oldItem, before.item)
+    assert.deepEqual(pickKeys(oldItem, before.item), before.item)
     const [post] = await connection`SELECT row_to_json(p) AS row FROM post p WHERE slug='upgrade-feedback'`
     const { source_conversation_id, ...oldPost } = post!.row
     assert.equal(source_conversation_id, null)
-    assert.deepEqual(oldPost, before.post)
+    assert.deepEqual(pickKeys(oldPost, before.post), before.post)
   } finally {
     await connection.end()
     await admin.query(`DROP DATABASE "${database}"`)

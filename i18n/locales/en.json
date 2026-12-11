@@ -152,7 +152,11 @@
       "unsavedTitle": "Unsaved changes",
       "unsavedDescription": "You have unsaved changes. Are you sure you want to leave?",
       "leave": "Leave",
-      "stay": "Stay"
+      "stay": "Stay",
+      "saveSuccess": "Draft saved",
+      "unpublishTitle": "Unpublish this changelog?",
+      "unpublishBody": "Only the saved changelog will be unpublished. Unsaved edits remain in the editor.",
+      "unpublishSuccess": "Changelog unpublished"
     },
     "ai": {
       "title": "Changelog AI Assistant",
@@ -508,7 +512,8 @@
       "main": "Main",
       "settings": "Workspace settings",
       "developer": "Developer",
-      "organizationSettings": "Organization settings"
+      "organizationSettings": "Organization settings",
+      "languagesSettings": "Multilingual"
     },
     "roadmap": {
       "title": "Roadmap",
@@ -678,6 +683,20 @@
         "system": "System",
         "light": "Light",
         "dark": "Dark"
+      },
+      "preview": {
+        "featureRequests": "Feature Requests",
+        "bugReports": "Bug Reports",
+        "integrations": "Integrations",
+        "welcomeTitle": "Submit feedback for {name}",
+        "welcomeDescription": "Any bug reports and feature requests are welcome - tell us what would make this product better.",
+        "post1Title": "Dark mode for the dashboard",
+        "post1Excerpt": "Please add a dark theme - staring at the bright dashboard at night is rough.",
+        "post1Time": "about 22 hours ago",
+        "post2Title": "Slack notifications on new posts",
+        "post2Excerpt": "We want a Slack alert whenever someone submits feedback so the team can react fast.",
+        "post2Time": "2 days ago",
+        "statusUnderReview": "Under review"
       }
     },
     "guest": {
@@ -872,7 +891,8 @@
       "previewClosePanel": "Close feedback",
       "previewReset": "Reset preview",
       "previewHint": "Preview interactions won’t change your settings.",
-      "customEntryHint": "Connect your own button to open feedback."
+      "customEntryHint": "Connect your own button to open feedback.",
+      "previewTabLabel": "Help"
     },
     "personal": {
       "profile": "Profile",
@@ -895,7 +915,45 @@
       "saveError": "Could not save your changes. Please try again.",
       "unknown": "Could not confirm whether your change was saved. Reload your preferences before trying again.",
       "signInPrompt": "Sign in to manage your email reminders for this workspace.",
-      "membersOnly": "Personal settings are available to members of this workspace."
+      "membersOnly": "Personal settings are available to members of this workspace.",
+      "languageSection": "Language & Inbox translation",
+      "languageDesc": "Choose your personal dashboard language and how Inbox displays foreign-language conversations.",
+      "workingLanguage": "Language",
+      "workingLanguageDesc": "Your preferred language for the dashboard interface, Inbox translations, Feedback/Roadmap, and email notifications.",
+      "followUiLocale": "Follow current browser / UI language",
+      "inboxAutoTranslate": "Auto-translate incoming Inbox messages",
+      "inboxAutoTranslateDesc": "Automatically show customer messages in your working language with a one-click toggle to view the original text.",
+      "workingLanguageDefault": "Workspace default ({lang})"
+    },
+    "languages": {
+      "title": "Multilingual",
+      "subtitle": "Choose the default language and enabled languages for your workspace.",
+      "loadFailed": "Could not load language settings.",
+      "saveFailed": "Failed to save language settings.",
+      "saved": "Language settings saved.",
+      "autoFillSuccess": "Localized portal welcome copy and boards across enabled languages.",
+      "autoFillFailed": "Auto-fill translation failed. Check your translation model configuration.",
+      "localesSection": "Workspace content & Portal languages",
+      "localesDesc": "Enable languages visitors can switch to on the public Portal and Widget.",
+      "defaultLocaleLabel": "Default fallback language",
+      "enabledLocalesLabel": "Enabled languages ({count})",
+      "defaultBadge": "Default",
+      "enableAll": "Enable all 12 languages",
+      "glossarySection": "Glossary (protected terms)",
+      "glossaryDesc": "Product names, plan names, and technical terms kept untranslated across AI translations.",
+      "glossaryPlaceholder": "Add a term, e.g. FeedLog or Growth Plan...",
+      "glossaryAdd": "Add term",
+      "glossaryEmpty": "No protected terms yet.",
+      "portalI18nSection": "Portal welcome & board translations",
+      "portalI18nDesc": "Customize welcome text and board names for each enabled language.",
+      "autoFillAi": "Auto-fill missing with AI",
+      "autoFilling": "Translating...",
+      "welcomeTitleLabel": "Welcome title ({lang})",
+      "welcomeDescLabel": "Welcome description ({lang})",
+      "boardsLabel": "Feedback boards ({lang})",
+      "boardNamePlaceholder": "Board name",
+      "boardDescPlaceholder": "Board description",
+      "noBoards": "No boards configured yet."
     }
   },
   "seo": {
@@ -1015,7 +1073,8 @@
         "draft": "Draft",
         "published": "Published",
         "archived": "Archived",
-        "hidden": "Hidden"
+        "hidden": "Hidden",
+        "needs_update": "Unpublished changes"
       },
       "collection": {
         "createTitle": "New collection",
@@ -1097,7 +1156,8 @@
           "indexing": "Building or updating the index. Your latest saved content will be available for advanced search when indexing is complete.",
           "ready": "Your latest saved content has been indexed and is available for advanced search.",
           "failed": "Indexing failed for your latest saved content. Click Save to retry and enable advanced search."
-        }
+        },
+        "publishSuccess": "Article published successfully"
       },
       "publishTitle": "Publish this article?",
       "bulkPublishTitle": "Publish {n} selected article? | Publish {n} selected articles?",
@@ -1444,7 +1504,8 @@
       "codex": "With Codex installed, run these commands to add FeedLog and sign in through your browser. If adding the server already completes sign-in, skip the login command.",
       "cursor": "Click Add to Cursor and confirm the installation in Cursor. When it requests authorization, sign in to FeedLog in your browser and choose your organizations.",
       "other": "For clients using the mcpServers format, merge this entry into your MCP configuration. Your client must support remote HTTP MCP and browser-based OAuth. Connect FeedLog, then sign in and choose your organizations."
-    }
+    },
+    "consentPageTitle": "Authorize FeedLog access"
   },
   "markdownEditor": {
     "loading": "Loading editor…",
@@ -1502,7 +1563,24 @@
     "task": "Task list",
     "enterCode": "Type code",
     "insertRowAt": "Insert above row {index}",
-    "insertColumnAt": "Insert left of column {index}"
+    "insertColumnAt": "Insert left of column {index}",
+    "cropAndUpload": "Crop and upload",
+    "imageLink": "Image link",
+    "enterLink": "Enter a link...",
+    "save": "Save",
+    "fullscreen": "Fullscreen",
+    "pageFullscreen": "Page fullscreen",
+    "editLink": "Edit link",
+    "unlink": "Remove link",
+    "openLink": "Open link",
+    "linkActions": "Link actions",
+    "restore": "Restore",
+    "expand": "Expand",
+    "close": "Close",
+    "removeImage": "Remove image",
+    "chooseImage": "Choose image",
+    "cropPreview": "Crop preview",
+    "cropError": "Unable to read or crop image"
   },
   "onboarding": {
     "guide": {
@@ -1964,6 +2042,121 @@
       "crawlSettings": "Crawl settings",
       "searchPages": "Search page titles or URLs",
       "publishedAt": "Published"
+    }
+  },
+  "multilingual": {
+    "collection": {
+      "translations": "Translations"
+    },
+    "editor": {
+      "writingLanguage": "Writing language",
+      "translate": "Translate",
+      "retranslate": "Re-translate",
+      "saveTranslation": "Save translation",
+      "publishTranslation": "Publish translation",
+      "publishAllReady": "Publish all ready",
+      "bulkPublishedResult": "Published {n} translation | Published {n} translations",
+      "sourceReference": "Source reference",
+      "emptyTranslationHint": "No translation yet. Click Translate or write one manually.",
+      "translationsCount": "{published}/{total} languages",
+      "readyToReviewCount": "{n} to review",
+      "mismatchTitle": "Language mismatch detected",
+      "mismatchBody": "This content is set to {selected}, but looks like {detected}.",
+      "keepAndPublish": "Keep {selected} & publish",
+      "switchAndPublish": "Switch to {detected} & publish",
+      "states": {
+        "source": "Source",
+        "not_translated": "Not translated",
+        "queued": "Queued",
+        "translating": "Translating",
+        "ready_to_check": "Review",
+        "up_to_date": "Live",
+        "out_of_sync": "Outdated",
+        "failed": "Failed",
+        "manual": "Custom",
+        "draft": "Draft"
+      },
+      "switchLocale": "Switch to {detected}",
+      "publishChanges": "Update & publish",
+      "translationPublished": "Translation published",
+      "translationUnpublished": "Translation unpublished",
+      "unpublishLocaleTitle": "Unpublish {lang} version?",
+      "unpublishLocaleBody": "Visitors using {lang} will fall back to the default language until you publish this translation again."
+    },
+    "portal": {
+      "fallbackBanner": "Showing {fallback} (no {requested} translation yet)."
+    },
+    "feedback": {
+      "translatedAuto": "Auto-translated",
+      "translatedFrom": "Translated from {lang}",
+      "showOriginal": "Show original",
+      "showTranslation": "Show translation"
+    },
+    "inbox": {
+      "customerLanguage": "Customer language",
+      "autoDetect": "Auto-detect",
+      "translateTo": "Translate to {lang}",
+      "translating": "Translating…",
+      "autoTranslateOnSend": "Auto-translate on send",
+      "clearPreview": "Clear preview",
+      "deliveredPreview": "Customer will receive ({lang}):",
+      "viewStaffOriginal": "View my original ({lang})",
+      "viewDelivered": "View delivered ({lang})",
+      "translatedFrom": "Translated from {lang}",
+      "customerLangPill": "Customer: {lang}",
+      "setCustomerLang": "Set customer language",
+      "myLangShort": "Me: {lang}",
+      "myLangHint": "Your language: {lang}",
+      "customerLangMenuTitle": "Customer language (click to correct)",
+      "customerLangUpdated": "Customer language set to {lang}",
+      "autoTranslateIncoming": "Auto-translate messages",
+      "chooseTargetLang": "Choose target language",
+      "previewHeader": "Translated to {lang} (editable)",
+      "retryTranslate": "Retry",
+      "useInReply": "Use in reply",
+      "sendTranslation": "Send translation",
+      "appliedTranslationHint": "Using {lang} translation — original will be cached for history",
+      "restoreOriginal": "Restore original",
+      "translateDraftFailed": "Could not translate reply. Please try again.",
+      "sentIn": "Sent in {lang}",
+      "sentOriginalToggle": "Sent ({lang}) · Show in {myLang}",
+      "originalToggle": "Original ({lang}) · Show translation",
+      "showOriginals": "Show originals",
+      "showingOriginals": "Showing originals",
+      "transformedTo": "Translated to {lang}",
+      "viewOriginal": "View original",
+      "undo": "Undo",
+      "originalDraftTitle": "Original draft",
+      "editCustomerLang": "Change customer language",
+      "tabOriginal": "Original",
+      "discardTranslation": "Discard translation",
+      "searchLanguage": "Search language…",
+      "noLanguageFound": "No matching language",
+      "autoTranslateReplies": "Auto-translate replies",
+      "autoTranslateRepliesDesc": "Translate before sending to {lang}",
+      "nudgeCustomerLang": "Customer uses {lang}.",
+      "nudgeEnableAuto": "Enable auto-translate",
+      "nudgeDismiss": "Dismiss",
+      "replyAutoTranslatePlaceholder": "Write a reply… (auto-translates to {lang})"
+    },
+    "sync": {
+      "btn": "Translate & sync",
+      "syncing": "Translating…",
+      "dialogTitle": "Translate & sync from {lang}",
+      "dialogDesc": "AI translations are filled into your browser draft for review before saving or publishing.",
+      "targetLabel": "Target languages ({selected}/{total})",
+      "selectAll": "Select all",
+      "deselectAll": "Deselect all",
+      "willOverwrite": "Overwrites draft",
+      "confirmBtn": "Translate {count}",
+      "stateUnsaved": "Unsaved",
+      "stateReady": "Ready",
+      "stateEmpty": "Empty",
+      "reviewHint": "Synced to draft — click a language to review before saving:",
+      "syncedToast": "Translated {count} language(s) into draft. Review and save when ready.",
+      "partialFailed": "{count} language(s) failed to translate.",
+      "failed": "Translation failed. Please try again.",
+      "incompleteLocale": "Please complete both title and content for {lang}, or leave both empty."
     }
   }
 }

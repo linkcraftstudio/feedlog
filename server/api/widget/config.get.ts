@@ -3,6 +3,8 @@ import { eq } from 'drizzle-orm'
 import { organizationWidget } from '#layers/feedlog/server/db/schemas'
 import { pickBrandForegroundHex, resolveBranding } from '#layers/feedlog/shared/utils/branding'
 import { resolveGuestAccess } from '#layers/feedlog/shared/utils/guest'
+import { resolveMultilingual } from '#layers/feedlog/shared/utils/multilingual'
+import type { LocaleCode } from '#layers/feedlog/shared/constants/locales'
 import {
   WIDGET_LAUNCHER_CONFIG_DEFAULT,
   type WidgetLauncherConfig,
@@ -15,6 +17,7 @@ export default defineEventHandler(async (event): Promise<{
   allowGuest: boolean
   org: { name: string; logo: string | null }
   branding: { primary: string; primaryForeground: string }
+  multilingual: { defaultLocale: LocaleCode; supportedLocales: LocaleCode[] }
   launcher: WidgetLauncherConfig
 }> => {
   const slug = event.context.orgSlug
@@ -40,6 +43,7 @@ export default defineEventHandler(async (event): Promise<{
   }
 
   const branding = resolveBranding(info?.metadata)
+  const multilingual = resolveMultilingual(info?.metadata)
 
   // Not cached. Every field here is a switch an admin flips expecting it to take
   // effect: `enabled` kills the widget, `allowGuest` decides whether the frame
@@ -66,6 +70,10 @@ export default defineEventHandler(async (event): Promise<{
     branding: {
       primary: branding.primaryColor,
       primaryForeground: pickBrandForegroundHex(branding.primaryColor),
+    },
+    multilingual: {
+      defaultLocale: multilingual.defaultLocale,
+      supportedLocales: multilingual.supportedLocales,
     },
     launcher,
   }

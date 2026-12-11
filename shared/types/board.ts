@@ -1,3 +1,10 @@
+export interface BoardTranslation {
+  locale: string
+  sourceLocale: string | null
+  name?: string
+  description?: string | null
+}
+
 // Board list item
 export interface BoardItem {
   id: string
@@ -6,4 +13,5 @@ export interface BoardItem {
   position: number
   postCount: number
   createdAt: string
+  translation?: BoardTranslation | null
 }

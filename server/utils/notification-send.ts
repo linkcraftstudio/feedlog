@@ -17,6 +17,7 @@ export interface SendNotificationInput {
   postSlug: string
   postTitle: string
   payload: NotificationPayload
+  locale?: string
   // Origin the triggering request arrived on; the link builder's fallback when
   // BETTER_AUTH_URL is unset (it is optional in OSS).
   requestOrigin?: string
@@ -41,6 +42,7 @@ function buildNotificationEmail(input: SendNotificationInput, brandName?: string
     actorImage: actorImage?.startsWith('/api/files/') ? new URL(actorImage, postUrl).href : actorImage,
     brandColor: input.brandColor,
     brandName,
+    locale: input.locale,
   })
   if (!content) return null
   return { to: input.recipientEmail, fromName: brandName, subject: content.subject, html: content.html, text: content.text }

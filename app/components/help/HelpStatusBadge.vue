@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { HelpArticleStatus } from '#layers/feedlog/shared/constants/help'
 
-type HelpBadgeStatus = HelpArticleStatus | 'hidden'
+type HelpBadgeStatus = HelpArticleStatus | 'hidden' | 'needs_update'
 
 const props = defineProps<{ status: HelpBadgeStatus }>()
 
@@ -10,6 +10,7 @@ const NEUTRAL = 'text-[var(--status-open)] bg-[var(--status-open-bg)] border-[va
 const TONES: Record<HelpBadgeStatus, string> = {
   published: 'text-[var(--status-done)] bg-[var(--status-done-bg)] border-[var(--status-done-border)]',
   draft: NEUTRAL,
+  needs_update: NEUTRAL,
   archived: 'text-[var(--status-archived)] bg-[var(--status-archived-bg)] border-[var(--status-archived-border)]',
   hidden: NEUTRAL,
 }

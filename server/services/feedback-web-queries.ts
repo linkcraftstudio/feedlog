@@ -3,19 +3,82 @@ import { feedbackSummaryFields } from './feedback-queries'
 import { postFilterConditions, type PostFilter } from '../utils/postFilterConditions'
 import { eq, and, desc, asc, sql, inArray } from 'drizzle-orm'
 import { post, user, vote, conversation } from '../db/schemas'
+import {
+  computeTranslationHash,
+  readCachedTranslations,
+  translateWithCache,
+  type CachedTranslationEntry,
+} from '../lib/translation'
+import { normalizeLocale } from '../../shared/constants/locales'
+import { generateExcerpt } from '../../shared/utils/markdown'
 import type { ContentReader } from './content-context'
 import { z } from 'zod'
 import { encodeWebCursor, decodeWebCursor } from './web-pagination'
 import { createError } from 'h3'
 
-export async function listPublicFeedback(context: ContentReader, input: { boardId?: string; status?: string[]; sort: string; order: string; cursor?: string; pageSize: number }, viewerId?: string) {
-  const { db, orgId } = context
-  const { boardId, status, sort, order, cursor, pageSize } = input
-  // Default: exclude merged posts
-  const conditions = postFilterConditions({ orgId, boardId: boardId ? [boardId] : undefined, status })
+export interface ReadTranslateControl {
+  allowTranslate: boolean
+  glossary: string[]
+}
 
-  // Cursor conditions
-  if (cursor) {
+async function hydratePostTranslations(
+  db: ContentReader['db'],
+  orgId: string,
+  rows: Array<{ id: string; title: string; content: string; excerpt?: string | null }>,
+  targetLocale: ReturnType<typeof normalizeLocale>,
+  translate?: ReadTranslateControl,
+): Promise<Map<string, CachedTranslationEntry>> {
+  if (!targetLocale || !rows.length) return new Map()
+  if (translate?.allowTranslate) {
+    return translateWithCache(
+      {
+        db,
+        orgId,
+        entityType: 'post',
+        targetLocale,
+        glossary: translate.glossary,
+        context: 'Product feedback post',
+        items: rows.map((r) => {
+          const fields: Record<string, string> = { title: r.title, content: r.content }
+          if (r.excerpt) fields.excerpt = r.excerpt
+          return {
+            id: r.id,
+            sourceHash: computeTranslationHash({ title: r.title, content: r.content }),
+            fields,
+            buildPayload: f => ({
+              ...(f.title !== undefined ? { title: f.title } : {}),
+              ...(f.content !== undefined ? { content: f.content } : {}),
+              ...(f.content ? { excerpt: f.excerpt ?? generateExcerpt(f.content) } : {}),
+            }),
+          }
+        }),
+      },
+    ).catch(() => new Map())
+  }
+  return readCachedTranslations(
+    db,
+    'post',
+    rows.map(r => r.id),
+    targetLocale,
+    new Map(rows.map(r => [r.id, computeTranslationHash({ title: r.title, content: r.content })])),
+  ).catch(() => new Map())
+}
+
+export async function listPublicFeedback(
+  context: ContentReader,
+  input: { boardId?: string; status?: string[]; sort: string; order: string; cursor?: string; pageSize: number; locale?: string; ids?: string[]; translate?: ReadTranslateControl },
+  viewerId?: string,
+) {
+  const { db, orgId } = context
+  const { boardId, status, sort, order, cursor, pageSize, ids, translate } = input
+  // Default: exclude merged posts
+  const conditions = ids?.length
+    ? postFilterConditions({ orgId })
+    : postFilterConditions({ orgId, boardId: boardId ? [boardId] : undefined, status })
+
+  if (ids?.length) {
+    conditions.push(inArray(post.id, ids))
+  } else if (cursor) {
     const decoded = decodeWebCursor(cursor)
     if (decoded) {
       if (sort === 'votes') {
@@ -42,6 +105,7 @@ export async function listPublicFeedback(context: ContentReader, input: { boardI
     .select({
       ...feedbackSummaryFields,
       excerpt: post.excerpt,
+      content: post.content,
       status: post.status,
       boardId: post.boardId,
       voteCount: post.voteCount,
@@ -58,7 +122,7 @@ export async function listPublicFeedback(context: ContentReader, input: { boardI
     .leftJoin(user, eq(post.authorId, user.id))
     .where(whereClause)
     .orderBy(orderFn(sortCol), orderFn(post.id))
-    .limit(pageSize + 1)
+    .limit(ids?.length || pageSize + 1)
 
   // Batch query hasVoted when authenticated
   let votedPostIds = new Set<string>()
@@ -74,22 +138,39 @@ export async function listPublicFeedback(context: ContentReader, input: { boardI
     votedPostIds = new Set(votes.map(v => v.postId))
   }
 
-  const hasMore = result.length > pageSize
+  const hasMore = !ids?.length && result.length > pageSize
   const items = hasMore ? result.slice(0, pageSize) : result
-  const data: PostListItem[] = items.map(r => ({
-    id: r.id,
-    slug: r.slug,
-    title: r.title,
-    excerpt: r.excerpt,
-    status: r.status,
-    boardId: r.boardId,
-    voteCount: r.voteCount,
-    commentCount: r.commentCount,
-    mergedCount: r.mergedCount,
-    hasVoted: votedPostIds.has(r.id),
-    author: { id: r.authorId, name: r.authorName, image: r.authorImage, isAnonymous: !!r.authorIsAnonymous },
-    createdAt: r.createdAt.toISOString(),
-  }))
+
+  const targetLocale = normalizeLocale(input.locale)
+  const cachedTranslations = await hydratePostTranslations(db, orgId, items, targetLocale, translate)
+
+  const data: PostListItem[] = items.map((r) => {
+    const cached = cachedTranslations.get(r.id)
+    return {
+      id: r.id,
+      slug: r.slug,
+      title: r.title,
+      excerpt: r.excerpt,
+      status: r.status,
+      boardId: r.boardId,
+      voteCount: r.voteCount,
+      commentCount: r.commentCount,
+      mergedCount: r.mergedCount,
+      hasVoted: votedPostIds.has(r.id),
+      author: { id: r.authorId, name: r.authorName, image: r.authorImage, isAnonymous: !!r.authorIsAnonymous },
+      createdAt: r.createdAt.toISOString(),
+      ...(targetLocale && cached
+        ? {
+            translation: {
+              locale: targetLocale,
+              sourceLocale: cached.sourceLocale,
+              title: cached.payload.title,
+              excerpt: cached.payload.excerpt ?? null,
+            },
+          }
+        : {}),
+    }
+  })
 
   const lastItem = data[data.length - 1]
   const nextCursor = hasMore && lastItem
@@ -99,7 +180,7 @@ export async function listPublicFeedback(context: ContentReader, input: { boardI
   return { data, pagination: { nextCursor } }
 }
 
-export async function getFeedbackDetail(context: ContentReader, slug: string, viewerId: string | undefined, role: string | null) {
+export async function getFeedbackDetail(context: ContentReader, slug: string, viewerId: string | undefined, role: string | null, localeInput?: string, translate?: ReadTranslateControl) {
   const { db, orgId } = context
   const [row] = await db
     .select({
@@ -203,6 +284,10 @@ export async function getFeedbackDetail(context: ContentReader, slug: string, vi
     if (cp) canonicalPost = cp
   }
 
+  const targetLocale = normalizeLocale(localeInput)
+  const cachedMap = await hydratePostTranslations(db, orgId, [row], targetLocale, translate)
+  const cachedTranslation = cachedMap.get(row.id)
+
   return {
     id: row.id,
     ...(canReadInbox ? { sourceConversationId: row.sourceConversationId, sourceConversationTitle } : {}),
@@ -227,15 +312,27 @@ export async function getFeedbackDetail(context: ContentReader, slug: string, vi
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     canonicalPost,
+    ...(targetLocale && cachedTranslation
+      ? {
+          translation: {
+            locale: targetLocale,
+            sourceLocale: cachedTranslation.sourceLocale,
+            title: cachedTranslation.payload.title,
+            content: cachedTranslation.payload.content,
+          },
+        }
+      : {}),
   }
 }
 
-export async function listManagementFeedback(context: ContentReader, input: { filter: PostFilter; sort: string; order: string; page: number; pageSize: number; sourceConversationId?: string }) {
+export async function listManagementFeedback(context: ContentReader, input: { filter: PostFilter; sort: string; order: string; page: number; pageSize: number; sourceConversationId?: string; locale?: string; ids?: string[]; translate?: ReadTranslateControl }) {
   const { db, orgId } = context
-  const { filter, sort, order, page, pageSize, sourceConversationId } = input
+  const { filter, sort, order, page, pageSize, sourceConversationId, locale, ids, translate } = input
   const offset = (page - 1) * pageSize
-  const filters = postFilterConditions({ ...filter, orgId })
-  if (sourceConversationId !== undefined) {
+  const filters = ids?.length ? postFilterConditions({ orgId }) : postFilterConditions({ ...filter, orgId })
+  if (ids?.length) {
+    filters.push(inArray(post.id, ids))
+  } else if (sourceConversationId !== undefined) {
     const parsed = z.uuid().safeParse(sourceConversationId)
     if (!parsed.success) throw createError({ statusCode: 422, message: 'Invalid source conversation' })
     const [source] = await db.select({ id: conversation.id }).from(conversation).where(and(eq(conversation.id, parsed.data), eq(conversation.orgId, orgId))).limit(1)
@@ -257,6 +354,7 @@ export async function listManagementFeedback(context: ContentReader, input: { fi
     .select({
       ...feedbackSummaryFields,
       excerpt: post.excerpt,
+      content: post.content,
       status: post.status,
       boardId: post.boardId,
       voteCount: post.voteCount,
@@ -273,24 +371,40 @@ export async function listManagementFeedback(context: ContentReader, input: { fi
     .leftJoin(user, eq(post.authorId, user.id))
     .where(whereClause)
     .orderBy(orderFn(sortCol), orderFn(post.id))
-    .limit(pageSize)
-    .offset(offset)
+    .limit(ids?.length || pageSize)
+    .offset(ids?.length ? 0 : offset)
+
+  const targetLocale = normalizeLocale(locale)
+  const cachedTranslations = await hydratePostTranslations(db, orgId, rows, targetLocale, translate)
 
   return {
-    data: rows.map(r => ({
-      id: r.id,
-      slug: r.slug,
-      title: r.title,
-      excerpt: r.excerpt,
-      status: r.status,
-      boardId: r.boardId,
-      voteCount: r.voteCount,
-      commentCount: r.commentCount,
-      mergedCount: r.mergedCount,
-      hasVoted: false,
-      author: { id: r.authorId, name: r.authorName, image: r.authorImage, isAnonymous: !!r.authorIsAnonymous },
-      createdAt: r.createdAt.toISOString(),
-    })),
+    data: rows.map((r) => {
+      const cached = cachedTranslations.get(r.id)
+      return {
+        id: r.id,
+        slug: r.slug,
+        title: r.title,
+        excerpt: r.excerpt,
+        status: r.status,
+        boardId: r.boardId,
+        voteCount: r.voteCount,
+        commentCount: r.commentCount,
+        mergedCount: r.mergedCount,
+        hasVoted: false,
+        author: { id: r.authorId, name: r.authorName, image: r.authorImage, isAnonymous: !!r.authorIsAnonymous },
+        createdAt: r.createdAt.toISOString(),
+        ...(targetLocale && cached
+          ? {
+              translation: {
+                locale: targetLocale,
+                sourceLocale: cached.sourceLocale,
+                title: cached.payload.title,
+                excerpt: cached.payload.excerpt ?? null,
+              },
+            }
+          : {}),
+      }
+    }),
     pagination: { page, pageSize, total: countResult?.total ?? 0 },
   }
 }
@@ -307,7 +421,7 @@ interface RoadmapColumn {
 type RoadmapResponse = Record<typeof ROADMAP_STATUSES[number], RoadmapColumn>
 
 
-export async function getRoadmap(context: ContentReader, boardId?: string, viewerId?: string) {
+export async function getRoadmap(context: ContentReader, boardId?: string, viewerId?: string, localeInput?: string, translate?: ReadTranslateControl) {
   const { db, orgId } = context
   // Build board filter condition
   const boardCondition = boardId ? eq(post.boardId, boardId) : undefined
@@ -323,6 +437,7 @@ export async function getRoadmap(context: ContentReader, boardId?: string, viewe
         slug: post.slug,
         title: post.title,
         excerpt: post.excerpt,
+        content: post.content,
         status: post.status,
         boardId: post.boardId,
         voteCount: post.voteCount,
@@ -333,7 +448,7 @@ export async function getRoadmap(context: ContentReader, boardId?: string, viewe
         authorImage: user.image,
         authorIsAnonymous: user.isAnonymous,
         createdAt: post.createdAt,
-      cursorKey: timestampCursorKey(post.createdAt),
+        cursorKey: timestampCursorKey(post.createdAt),
       })
       .from(post)
       .leftJoin(user, eq(post.authorId, user.id))
@@ -361,20 +476,22 @@ export async function getRoadmap(context: ContentReader, boardId?: string, viewe
   // Build count map
   const countMap = new Map(counts.map(c => [c.status, c.count]))
 
-  // Batch query hasVoted
+  // Batch query hasVoted & cached translations
   const allRows = results.flat()
-  let votedPostIds = new Set<string>()
-  if (viewerId && allRows.length > 0) {
-    const postIds = allRows.map(r => r.id)
-    const votes = await db
-      .select({ postId: vote.postId })
-      .from(vote)
-      .where(and(
-        eq(vote.userId, viewerId!),
-        inArray(vote.postId, postIds),
-      ))
-    votedPostIds = new Set(votes.map(v => v.postId))
-  }
+  const targetLocale = normalizeLocale(localeInput)
+  const [votedPostIds, cachedTranslations] = await Promise.all([
+    viewerId && allRows.length > 0
+      ? db
+          .select({ postId: vote.postId })
+          .from(vote)
+          .where(and(
+            eq(vote.userId, viewerId!),
+            inArray(vote.postId, allRows.map(r => r.id)),
+          ))
+          .then(votes => new Set(votes.map(v => v.postId)))
+      : Promise.resolve(new Set<string>()),
+    hydratePostTranslations(db, orgId, allRows, targetLocale, translate),
+  ])
 
   // Build response
   const response = {} as RoadmapResponse
@@ -384,20 +501,33 @@ export async function getRoadmap(context: ContentReader, boardId?: string, viewe
     const hasMore = rows.length > PAGE_SIZE
     const items = hasMore ? rows.slice(0, PAGE_SIZE) : rows
 
-    const data: PostListItem[] = items.map(r => ({
-      id: r.id,
-      slug: r.slug,
-      title: r.title,
-      excerpt: r.excerpt,
-      status: r.status,
-      boardId: r.boardId,
-      voteCount: r.voteCount,
-      commentCount: r.commentCount,
-      mergedCount: r.mergedCount,
-      hasVoted: votedPostIds.has(r.id),
-      author: { id: r.authorId, name: r.authorName, image: r.authorImage, isAnonymous: !!r.authorIsAnonymous },
-      createdAt: r.createdAt.toISOString(),
-    }))
+    const data: PostListItem[] = items.map((r) => {
+      const cached = cachedTranslations.get(r.id)
+      return {
+        id: r.id,
+        slug: r.slug,
+        title: r.title,
+        excerpt: r.excerpt,
+        status: r.status,
+        boardId: r.boardId,
+        voteCount: r.voteCount,
+        commentCount: r.commentCount,
+        mergedCount: r.mergedCount,
+        hasVoted: votedPostIds.has(r.id),
+        author: { id: r.authorId, name: r.authorName, image: r.authorImage, isAnonymous: !!r.authorIsAnonymous },
+        createdAt: r.createdAt.toISOString(),
+        ...(targetLocale && cached
+          ? {
+              translation: {
+                locale: targetLocale,
+                sourceLocale: cached.sourceLocale,
+                title: cached.payload.title,
+                excerpt: cached.payload.excerpt ?? null,
+              },
+            }
+          : {}),
+      }
+    })
 
     const lastItem = data[data.length - 1]
     const nextCursor = hasMore && lastItem

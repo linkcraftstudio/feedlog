@@ -3,21 +3,28 @@ import { toast } from 'vue-sonner'
 import { CJK_RANGE } from '#layers/feedlog/shared/constants/help'
 import '~/assets/css/help-article.css'
 
+import { formatLocaleDisplayName, normalizeLocale } from '#layers/feedlog/shared/constants/locales'
+
 interface ArticlePage {
   shortId: string
   canonicalSlug: string
   title: string
   description: string | null
   content: string
+  publishedLocales?: string[]
+  resolvedLocale?: string
+  fallbackFromLocale?: string | null
   publishedAt: string | null
   updatedAt: string
   collection: { id: string; name: string }
   siblings: { shortId: string; slug: string; title: string; description: string | null }[]
 }
 
+definePageMeta({ publishedLocaleLinks: true })
+
 const route = useRoute()
 const localePath = useLocalePath()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const segment = String(route.params.slug ?? '')
 const shortId = segment.split('-')[0] ?? ''
@@ -26,7 +33,19 @@ if (!usePortalOrg().value.modules.helpCenter) {
   throw createError({ statusCode: 404, statusMessage: 'Not Found', fatal: true })
 }
 
-const { data, error } = await useFetch<ArticlePage>(`/api/help/articles/${shortId}`)
+const { data, error } = await useFetch<ArticlePage>(`/api/help/articles/${shortId}`, {
+  query: computed(() => ({ locale: locale.value })),
+})
+
+const fallbackBanner = computed(() => {
+  const from = normalizeLocale(article.value?.fallbackFromLocale)
+  const req = normalizeLocale(locale.value)
+  if (!from || !req || from === req) return null
+  return t('multilingual.portal.fallbackBanner', {
+    fallback: formatLocaleDisplayName(from, locale.value),
+    requested: formatLocaleDisplayName(req, locale.value),
+  })
+})
 
 if (import.meta.server && error.value) {
   setResponseStatus(useRequestEvent()!, 404)
@@ -154,6 +173,8 @@ onBeforeUnmount(() => {
 })
 watch(() => article.value?.content, () => nextTick(mountAnchors))
 
+usePublishedLocaleLinks(() => article.value?.publishedLocales, () => `/help/${article.value?.shortId}-${article.value?.canonicalSlug}`)
+
 usePageOg({
   kind: 'helpArticle',
   title: () => article.value?.title,
@@ -176,6 +197,11 @@ useRobotsRule(computed(() => (article.value ? 'index, follow' : 'noindex')))
             <NuxtLink :to="localePath(`/help/c/${article.collection.id}`)" class="max-w-[280px] truncate font-semibold text-muted-foreground hover:text-foreground">{{ article.collection.name }}</NuxtLink>
             <Icon name="lucide:chevron-right" size="13" class="text-muted-foreground" />
             <span class="max-w-[280px] truncate font-semibold">{{ article.title }}</span>
+          </div>
+
+          <div v-if="fallbackBanner" class="mb-4 flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3.5 py-2 text-xs text-muted-foreground">
+            <Icon name="lucide:languages" size="14" class="shrink-0 text-primary" />
+            <span>{{ fallbackBanner }}</span>
           </div>
 
           <h1 class="mb-2.5 text-[30px] font-bold leading-[38px]! tracking-[-.02em]">{{ article.title }}</h1>

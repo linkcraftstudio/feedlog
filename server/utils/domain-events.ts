@@ -53,6 +53,17 @@ export interface FeedLogDomainEventMap {
     source: 'portal' | 'widget' | 'mcp'
     messageId: string | null
   }
+  'multilingual.settings-updated': {
+    defaultLocale: string
+    supportedCount: number
+    supportedLocales: string
+  }
+  'help.searched': {
+    locale: string
+    resultCount: number
+    searchMode: 'hybrid' | 'lexical' | 'bilingual' | 'fallback'
+    localizedCount: number
+  }
 }
 
 export type DomainEventName = keyof FeedLogDomainEventMap
@@ -68,6 +79,8 @@ const DOMAIN_EVENT_NAMES = Object.keys({
   'widget.message-resolved': null,
   'widget.message-processing-failed': null,
   'feedback.created': null,
+  'multilingual.settings-updated': null,
+  'help.searched': null,
 } satisfies Record<DomainEventName, null>) as DomainEventName[]
 
 export interface DomainEventEnvelope<Name extends DomainEventName = DomainEventName> {

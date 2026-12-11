@@ -1,3 +1,4 @@
+import collectionLocales from './collection-locales.json'
 import type { H3Event } from 'h3'
 import { getRequestURL } from 'h3'
 import { and, eq, inArray } from 'drizzle-orm'
@@ -95,7 +96,7 @@ async function seedContent({ orgId, ownerId, event }: SeedOnboardingInput, now: 
     }
     const collections = new Map<string, string>()
     for (const collection of SAMPLE_COLLECTIONS) {
-      const created = await createCollection(context, { name: collection.name, description: collection.description, icon: collection.icon, visible: true })
+      const created = await createCollection(context, { name: collection.name, description: collection.description, icon: collection.icon, visible: true, locales: collectionLocales[collection.key] })
       collections.set(collection.key, created.id)
     }
     for (const article of SAMPLE_ARTICLES) {

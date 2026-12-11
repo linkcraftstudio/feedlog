@@ -7,6 +7,7 @@ export default defineEventHandler(async (event): Promise<CursorPaginatedList<Cha
 
   const cursor = query.cursor as string | undefined
   const pageSize = Math.min(Number(query.pageSize) || 10, 50)
+  const locale = typeof query.locale === 'string' ? query.locale : undefined
 
-  return listPublicChangelogs({ db: useDB(), orgId }, { cursor, pageSize }, session?.user.id)
+  return listPublicChangelogs({ db: useDB(), orgId }, { cursor, pageSize, locale }, session?.user.id)
 })

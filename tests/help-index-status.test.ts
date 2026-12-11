@@ -34,7 +34,7 @@ test('four states, unchanged saves and three reproducible indexing failures', as
     await client.exec(`CREATE TABLE help_article(id uuid PRIMARY KEY,org_id text,title text,description text,content text,status text);
       CREATE TABLE scheduled_task(id uuid PRIMARY KEY,kind text,ref_id uuid,item_id text,schedule_at timestamptz,status text,attempts int,result text,manual_retry boolean DEFAULT false,updated_at timestamptz DEFAULT now());
       CREATE UNIQUE INDEX task_reference ON scheduled_task(kind,ref_id) WHERE item_id IS NULL;
-      CREATE TABLE content_chunk(content_id uuid,generation_id uuid,model text,index_version text,content_type text DEFAULT 'help_article');`)
+      CREATE TABLE content_chunk(content_id uuid,locale varchar(16) NOT NULL DEFAULT 'en',generation_id uuid,model text,index_version text,content_type text DEFAULT 'help_article');`)
     await t.test('legacy article stays unindexed until an explicit save; repeated saves preserve the job', async () => {
       const id = await article()
       assert.equal(await status(id), 'not_indexed')

@@ -1,9 +1,14 @@
 import type { Pool } from 'pg'
 import { chunkHelpArticle } from './chunks'
-import { embedHelpTexts, HelpEmbeddingError, HELP_EMBEDDING_MODEL, HELP_INDEX_VERSION } from './embedding'
+import { embedHelpTexts, HelpEmbeddingError, HELP_EMBEDDING_DIMENSIONS, HELP_EMBEDDING_MODEL, HELP_INDEX_VERSION } from './embedding'
 
 export const HELP_MAX_ATTEMPTS = 5
 export const helpRetryDelay = (attempt: number) => Math.min(3600, 30 * 2 ** Math.max(0, attempt - 1))
+
+async function hasHelpArticleLocaleTable(pool: Pick<Pool, 'query'>): Promise<boolean> {
+  const { rows: [row] } = await pool.query<{ exists: boolean }>("SELECT to_regclass('help_article_locale') IS NOT NULL AS exists")
+  return row?.exists === true
+}
 
 // The shared task ID identifies a content generation; attempts fences each lease.
 // Claims commit before external calls. Immediate saves target their own article.
@@ -20,26 +25,65 @@ export async function indexNextHelpArticle(pool: Pool, embed = embedHelpTexts, o
   if (!job) return { processed: false }
   try {
     await onClaim?.()
-    const { rows: [article] } = await pool.query('SELECT title,description,content,org_id,status FROM help_article WHERE id=$1', [job.ref_id])
-    if (!article || article.status !== 'published') {
+    const hasLocaleTable = await hasHelpArticleLocaleTable(pool)
+    type LocalizedArticleRow = {
+      title: string
+      description: string | null
+      content: string
+      org_id: string
+      status: string
+      locale: string
+    }
+    let versions: LocalizedArticleRow[] = []
+
+    if (hasLocaleTable) {
+      const { rows } = await pool.query<LocalizedArticleRow>(
+        `SELECT coalesce(l.published_title, l.title) AS title,
+          coalesce(l.published_description, l.description) AS description,
+          coalesce(l.published_content, l.content) AS content,
+          a.org_id,
+          a.status,
+          l.locale
+         FROM help_article a
+         JOIN help_article_locale l ON l.article_id=a.id
+         WHERE a.id=$1 AND a.status='published' AND l.status='published'
+         ORDER BY l.locale`,
+        [job.ref_id],
+      )
+      versions = rows.filter(r => r.title.trim() && r.content.trim())
+    }
+    if (!versions.length) {
+      const { rows: [base] } = await pool.query('SELECT title,description,content,org_id,status FROM help_article WHERE id=$1', [job.ref_id])
+      if (base && base.status === 'published') versions = [{ ...base, locale: 'en' }]
+    }
+
+    if (!versions.length) {
       await pool.query("DELETE FROM scheduled_task WHERE id=$1 AND kind='help_index' AND attempts=$2", [job.id, job.attempts])
       return { processed: true, stale: true }
     }
-    const chunks = chunkHelpArticle(article)
-    const vectors = await embed(chunks.map(c => c.input))
-    if (vectors.length !== chunks.length) throw new HelpEmbeddingError('invalid_response', true)
+
+    const orgId = versions[0]!.org_id
+    const localeChunks = versions.flatMap((version) =>
+      chunkHelpArticle(version).map(chunk => ({
+        locale: version.locale,
+        ...chunk,
+      })),
+    )
+    const vectors = await embed(localeChunks.map(c => c.input))
+    if (vectors.length !== localeChunks.length) throw new HelpEmbeddingError('invalid_response', true)
+
     const client = await pool.connect()
     try {
       await client.query('BEGIN')
       // Match application article writes: lock the article before its task.
-      const articleLock = await client.query("SELECT id FROM help_article WHERE id=$1 AND org_id=$2 AND status='published' FOR UPDATE", [job.ref_id, article.org_id])
+      const articleLock = await client.query("SELECT id FROM help_article WHERE id=$1 AND org_id=$2 AND status='published' FOR UPDATE", [job.ref_id, orgId])
       const owned = await client.query(`SELECT id FROM scheduled_task WHERE id=$1 AND kind='help_index' AND ref_id=$2
         AND attempts=$3 AND status='processing' AND schedule_at>clock_timestamp() FOR UPDATE`, [job.id, job.ref_id, job.attempts])
       if (!articleLock.rows.length || !owned.rows.length) { await client.query('ROLLBACK'); return { processed: true, stale: true } }
-      await client.query("DELETE FROM content_chunk WHERE content_type='help_article' AND content_id=$1 AND org_id=$2", [job.ref_id, article.org_id])
-      for (const [i, chunk] of chunks.entries()) {
-        await client.query(`INSERT INTO content_chunk(content_type,content_id,ordinal,org_id,generation_id,heading,body,model,index_version,embedding)
-          VALUES('help_article',$1,$2,$3,$4,$5,$6,$7,$8,$9::vector)`, [job.ref_id, i, article.org_id, job.id, chunk.heading, chunk.body, HELP_EMBEDDING_MODEL, HELP_INDEX_VERSION, JSON.stringify(vectors[i])])
+      await client.query("DELETE FROM content_chunk WHERE content_type='help_article' AND content_id=$1 AND org_id=$2", [job.ref_id, orgId])
+      for (const [i, chunk] of localeChunks.entries()) {
+        await client.query(`INSERT INTO content_chunk(content_type,content_id,locale,ordinal,org_id,generation_id,heading,body,model,index_version,embedding)
+          VALUES('help_article',$1,$2,$3,$4,$5,$6,$7,$8,$9,$10::vector(${HELP_EMBEDDING_DIMENSIONS}))`, [job.ref_id, chunk.locale, chunk.ordinal, orgId, job.id, chunk.heading, chunk.body, HELP_EMBEDDING_MODEL, HELP_INDEX_VERSION, JSON.stringify(vectors[i])])
       }
       await client.query("UPDATE scheduled_task SET status='done',result='indexed',schedule_at=clock_timestamp(),updated_at=clock_timestamp() WHERE id=$1", [job.id])
       await client.query('COMMIT')

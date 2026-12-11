@@ -1,4 +1,5 @@
 import { listManagementFeedback } from '#layers/feedlog/server/services/feedback-web-queries'
+import { parseUuidIdsParam, resolveReadTranslationContext } from '#layers/feedlog/server/utils/read-translation'
 import { z } from 'zod'
 
 export default defineEventHandler(async (event): Promise<PagePaginatedList<PostListItem>> => {
@@ -14,5 +15,9 @@ export default defineEventHandler(async (event): Promise<PagePaginatedList<PostL
     await requireOrgPermission(event, { feedlog: ['inbox'] })
     if (!z.uuid().safeParse(query.sourceConversationId).success) throw createError({ statusCode: 422, message: 'Invalid source conversation' })
   }
-  return listManagementFeedback({ db: useDB(), orgId }, { filter: parsePostFilter(query, orgId), sort, order, page, pageSize, sourceConversationId: query.sourceConversationId as string | undefined })
+  const locale = typeof query.locale === 'string' ? query.locale : undefined
+  const ids = parseUuidIdsParam(query.ids, 20)
+  const translate = await resolveReadTranslationContext(event, orgId, locale, { public: false, isMember: true })
+
+  return listManagementFeedback({ db: useDB(), orgId }, { filter: parsePostFilter(query, orgId), sort, order, page, pageSize, sourceConversationId: query.sourceConversationId as string | undefined, locale, ids, translate })
 })

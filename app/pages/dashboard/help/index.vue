@@ -8,6 +8,13 @@ import type { HelpArticleStatus, HelpCollectionIcon } from '#layers/feedlog/shar
 
 definePageMeta({ layout: 'dashboard', middleware: 'admin' })
 
+interface LocaleSummary {
+  publishedCount: number
+  readyToCheckCount: number
+  outOfSyncCount: number
+  totalSupported: number
+}
+
 interface InlineArticle {
   id: string
   title: string
@@ -16,12 +23,14 @@ interface InlineArticle {
   status: HelpArticleStatus
   position: number
   updatedAt: string
+  localeSummary?: LocaleSummary
 }
 
 interface AdminCollection {
   id: string
   name: string
   description: string | null
+  locales?: Record<string, { name?: string; description?: string | null }>
   icon: HelpCollectionIcon
   visible: boolean
   position: number
@@ -39,12 +48,13 @@ interface FlatArticle {
   status: HelpArticleStatus
   position: number
   updatedAt: string
+  localeSummary?: LocaleSummary
   collection: { id: string; name: string; visible: boolean }
 }
 
 const PAGE_SIZE = 10
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { confirm } = useConfirmDialog()
 const localePath = useLocalePath()
 const router = useRouter()
@@ -179,6 +189,7 @@ function openEdit(collection: AdminCollection) {
     id: collection.id,
     name: collection.name,
     description: collection.description,
+    locales: collection.locales,
     icon: collection.icon,
     visible: collection.visible,
     articleCount: collection.articleCount,
@@ -257,7 +268,7 @@ const rangeFrom = computed(() => (total.value === 0 ? 0 : (page.value - 1) * PAG
 const rangeTo = computed(() => Math.min(page.value * PAGE_SIZE, total.value))
 
 function formatDate(iso: string) {
-  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(iso))
+  return new Intl.DateTimeFormat(locale.value, { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(iso))
 }
 </script>
 
@@ -277,7 +288,8 @@ function formatDate(iso: string) {
         </span>
       </div>
 
-      <DropdownMenu>
+      <div class="flex items-center gap-2">
+        <DropdownMenu>
         <DropdownMenuTrigger as-child>
           <button
             type="button"
@@ -304,6 +316,7 @@ function formatDate(iso: string) {
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      </div>
     </header>
 
     <div v-if="!isEmpty" class="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-background/30 px-6 py-4">
@@ -417,6 +430,17 @@ function formatDate(iso: string) {
               <Icon v-if="!article.collection.visible" name="lucide:eye-off" size="11" />
               {{ article.collection.name }}
             </span>
+            <span
+              v-if="article.localeSummary && article.localeSummary.totalSupported > 1"
+              class="inline-flex shrink-0 items-center gap-1 text-xs font-medium"
+              :class="article.localeSummary.outOfSyncCount > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'"
+            >
+              <Icon name="lucide:globe" size="12" class="shrink-0 opacity-75" />
+              {{ article.localeSummary.publishedCount }}/{{ article.localeSummary.totalSupported }}
+              <template v-if="article.localeSummary.outOfSyncCount > 0">
+                · {{ article.localeSummary.outOfSyncCount }} {{ $t('multilingual.editor.states.out_of_sync') }}
+              </template>
+            </span>
             <HelpStatusBadge :status="article.status" />
             <span v-if="article.aiEnabled" :class="[CHIP, 'gap-1 border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-300']"><Icon name="lucide:sparkles" size="11" />{{ $t('help.admin.aiVisible') }}</span>
             <HelpIndexFailure v-if="article.indexStatus === 'failed' || article.indexStatus === 'indexing'" :indexing="article.indexStatus === 'indexing'" />
@@ -509,7 +533,18 @@ function formatDate(iso: string) {
                         <Icon name="lucide:grip-vertical" size="14" />
                       </div>
                       <span class="min-w-0 flex-1 truncate text-sm font-semibold leading-5">{{ article.title }}</span>
-                      <HelpStatusBadge :status="article.status" />
+                      <span
+              v-if="article.localeSummary && article.localeSummary.totalSupported > 1"
+              class="inline-flex shrink-0 items-center gap-1 text-xs font-medium"
+              :class="article.localeSummary.outOfSyncCount > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'"
+            >
+              <Icon name="lucide:globe" size="12" class="shrink-0 opacity-75" />
+              {{ article.localeSummary.publishedCount }}/{{ article.localeSummary.totalSupported }}
+              <template v-if="article.localeSummary.outOfSyncCount > 0">
+                · {{ article.localeSummary.outOfSyncCount }} {{ $t('multilingual.editor.states.out_of_sync') }}
+              </template>
+            </span>
+            <HelpStatusBadge :status="article.status" />
                       <span v-if="article.aiEnabled" :class="[CHIP, 'gap-1 border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-300']"><Icon name="lucide:sparkles" size="11" />{{ $t('help.admin.aiVisible') }}</span>
                       <HelpIndexFailure v-if="article.indexStatus === 'failed' || article.indexStatus === 'indexing'" :indexing="article.indexStatus === 'indexing'" />
                       <span class="w-24 shrink-0 text-right text-xs font-medium leading-4 text-muted-foreground">{{ formatDate(article.updatedAt) }}</span>

@@ -17,7 +17,7 @@ const emit = defineEmits<{
   delete: []
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const revealed = ref(props.justCreated ?? false)
 const copied = ref(false)
 
@@ -35,7 +35,7 @@ function copy() {
 }
 
 function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+  return new Date(iso).toLocaleDateString(locale.value, { month: 'short', day: 'numeric', year: 'numeric' })
 }
 </script>
 

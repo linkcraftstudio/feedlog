@@ -27,7 +27,7 @@ export function aiTrainingError(error: unknown, translate?: (key: string, params
   return e.data?.message || (translate ? translate('aiTraining.errors.operation_failed') : e.message || 'Unable to complete the operation.')
 }
 export function useAiTraining() {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const { confirm } = useConfirmDialog()
   const { canModerate: canManage } = usePermission(computed(() => undefined), 'post')
   const route = useRoute(), router = useRouter()
@@ -70,7 +70,7 @@ export function useAiTraining() {
     const done = run?.processed ?? 0
     return { total, done: Math.min(done, total), percent: total ? Math.min(100, done / total * 100) : 0 }
   }
-  const format = (value: string | null) => value ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(value)) : t('aiTraining.noSuccessfulUpdate')
+  const format = (value: string | null) => value ? new Intl.DateTimeFormat(locale.value, { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(value)) : t('aiTraining.noSuccessfulUpdate')
 
   async function load() {
     if (disposed) return

@@ -1,5 +1,9 @@
 import { findOwnMemberPreference } from '../../services/member-preferences'
-import { resolveMemberNotifications } from '../../../shared/schemas/member-preference'
+import {
+  resolveMemberInboxTranslation,
+  resolveMemberLocale,
+  resolveMemberNotifications,
+} from '../../../shared/schemas/member-preference'
 
 export default defineEventHandler(async (event) => {
   const { session, orgId } = await requireOrgMember(event)
@@ -8,6 +12,8 @@ export default defineEventHandler(async (event) => {
   setResponseHeader(event, 'Cache-Control', 'private, no-store')
   return {
     notifications: resolveMemberNotifications(row.preference?.notifications),
+    locale: resolveMemberLocale(row.preference?.locale),
+    inbox_translation: resolveMemberInboxTranslation(row.preference?.inboxTranslation),
     organization: row.organization,
     email: row.email,
     role: row.role,

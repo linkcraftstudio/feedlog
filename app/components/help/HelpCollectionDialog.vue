@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { HELP_COLLECTION_ICONS, HELP_COLLECTION_ICON_DEFAULT } from '#layers/feedlog/shared/constants/help'
 import type { HelpCollectionIcon } from '#layers/feedlog/shared/constants/help'
+import { getLocaleMeta, type LocaleCode } from '#layers/feedlog/shared/constants/locales'
 
 export interface HelpCollectionFormValue {
   id: string
   name: string
   description: string | null
+  locales?: Record<string, { name?: string; description?: string | null }>
   icon: HelpCollectionIcon
   visible: boolean
   articleCount: number
@@ -18,21 +20,39 @@ const open = defineModel<boolean>('open', { default: false })
 
 const { t } = useI18n()
 const { confirm } = useConfirmDialog()
+const portalOrg = usePortalOrg()
+
+const extraLocales = computed<LocaleCode[]>(() => {
+  const multilingual = portalOrg.value.multilingual
+  return multilingual.supportedLocales.filter(l => l !== multilingual.defaultLocale)
+})
 
 const isEdit = computed(() => !!props.collection)
 const icon = ref<HelpCollectionIcon>(HELP_COLLECTION_ICON_DEFAULT)
 const name = ref('')
 const description = ref('')
 const visible = ref(true)
+const showTranslations = ref(false)
+const localeInputs = reactive<Record<string, { name: string; description: string }>>({})
 const error = ref('')
 const submitting = ref(false)
 
 watch(open, (value) => {
   if (!value) return
   icon.value = props.collection?.icon ?? HELP_COLLECTION_ICON_DEFAULT
-  name.value = props.collection?.name ?? ''
-  description.value = props.collection?.description ?? ''
+  const primary = props.collection?.locales?.[portalOrg.value.multilingual.defaultLocale]
+  name.value = primary?.name ?? props.collection?.name ?? ''
+  description.value = primary?.description ?? props.collection?.description ?? ''
   visible.value = props.collection?.visible ?? true
+  showTranslations.value = false
+  for (const key of Object.keys(localeInputs)) Reflect.deleteProperty(localeInputs, key)
+  for (const code of extraLocales.value) {
+    const existing = props.collection?.locales?.[code]
+    localeInputs[code] = {
+      name: existing?.name ?? '',
+      description: existing?.description ?? '',
+    }
+  }
   error.value = ''
 }, { immediate: true })
 
@@ -47,9 +67,28 @@ async function handleSave() {
   submitting.value = true
   error.value = ''
   try {
+    const localesPayload: Record<string, { name?: string; description?: string | null }> = { ...props.collection?.locales }
+    const primary = portalOrg.value.multilingual.defaultLocale
+    if (localesPayload[primary]) localesPayload[primary] = { name: name.value.trim(), description: description.value.trim() || null }
+    for (const code of extraLocales.value) {
+      const entry = localeInputs[code]
+      if (!entry) continue
+      const locName = entry.name.trim()
+      const locDesc = entry.description.trim()
+      if (locName || locDesc) {
+        localesPayload[code] = {
+          ...(locName ? { name: locName } : {}),
+          description: locDesc || null,
+        }
+      } else {
+        Reflect.deleteProperty(localesPayload, code)
+      }
+    }
+
     const body = {
       name: name.value.trim(),
       description: description.value.trim() || null,
+      locales: localesPayload,
       icon: icon.value,
       visible: visible.value,
     }
@@ -99,7 +138,7 @@ async function handleDelete() {
   <Dialog v-model:open="open">
     <DialogContent
       :show-close-button="false"
-      class="!max-w-[460px] !p-0 !gap-0 overflow-hidden border-border bg-card !rounded-xl"
+      class="!max-w-[500px] !p-0 !gap-0 overflow-hidden border-border bg-card !rounded-xl"
     >
       <div class="px-6 pt-5 pb-1.5">
         <DialogTitle class="font-heading text-base font-bold">
@@ -107,7 +146,7 @@ async function handleDelete() {
         </DialogTitle>
       </div>
 
-      <div class="px-6 pb-5">
+      <div class="max-h-[72dvh] overflow-y-auto px-6 pb-5">
         <p class="mt-4 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
           {{ $t('help.admin.collection.icon') }}
         </p>
@@ -145,6 +184,41 @@ async function handleDelete() {
           class="mt-2 h-10 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus:border-primary"
           :placeholder="$t('help.admin.collection.descriptionPlaceholder')"
         >
+
+        <div v-if="extraLocales.length" class="mt-4 rounded-md border border-border bg-background/60">
+          <button
+            type="button"
+            class="flex w-full items-center justify-between px-3.5 py-2.5 text-xs font-bold text-foreground hover:bg-secondary/50"
+            @click="showTranslations = !showTranslations"
+          >
+            <span class="flex items-center gap-1.5">
+              <Icon name="lucide:languages" size="14" class="text-primary" />
+              {{ $t('multilingual.collection.translations') }} ({{ extraLocales.length }})
+            </span>
+            <Icon :name="showTranslations ? 'lucide:chevron-up' : 'lucide:chevron-down'" size="14" />
+          </button>
+          <div v-if="showTranslations" class="space-y-3 border-t border-border px-3.5 py-3">
+            <div v-for="code in extraLocales" :key="code" class="space-y-1.5">
+              <label class="block text-[11px] font-bold text-muted-foreground">
+                {{ getLocaleMeta(code).name }} ({{ code }})
+              </label>
+              <input
+                v-model="localeInputs[code]!.name"
+                type="text"
+                maxlength="100"
+                class="h-8 w-full rounded border border-border bg-card px-2.5 text-xs outline-none focus:border-primary"
+                :placeholder="name || $t('help.admin.collection.namePlaceholder')"
+              >
+              <input
+                v-model="localeInputs[code]!.description"
+                type="text"
+                maxlength="200"
+                class="h-8 w-full rounded border border-border bg-card px-2.5 text-xs outline-none focus:border-primary"
+                :placeholder="description || $t('help.admin.collection.descriptionPlaceholder')"
+              >
+            </div>
+          </div>
+        </div>
 
         <div class="mt-[18px] flex items-start gap-3 rounded-md border border-border bg-background px-3.5 py-3">
           <div class="min-w-0 flex-1">

@@ -71,7 +71,7 @@ export async function prepareAgent(event: H3Event, actor: Actor, conversationId:
   const history = await readConversationContext(pool, actor, conversationId, Number(trigger.seq) - 1)
   const historicalMessages = canonicalHistoryMessages(history.items, resourceId)
   const processor = historyProcessor(run.id, historicalMessages, trigger.id)
-  const promptContext = await loadAgentPromptContext(pool, actor)
+  const promptContext = await loadAgentPromptContext(pool, actor, actor.customerLocale)
   // A tool can commit feedback before a later handoff cancels the model run.
   // Rebuild these facts from business rows instead of trusting uncommitted memory.
   const { rows: feedbackSources } = await pool.query(`SELECT id,title,status,slug,merged_to FROM post

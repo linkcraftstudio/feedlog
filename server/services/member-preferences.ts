@@ -1,8 +1,14 @@
 import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core'
+import { normalizeLocale } from '../../shared/constants/locales'
 import { member, organization, user } from '../db/schemas/auth'
 import { memberPreference } from '../db/schemas/member-preferences'
-import { resolveMemberNotifications, type MemberPreferenceUpdate } from '../../shared/schemas/member-preference'
+import {
+  resolveMemberInboxTranslation,
+  resolveMemberLocale,
+  resolveMemberNotifications,
+  type MemberPreferenceUpdate,
+} from '../../shared/schemas/member-preference'
 
 type PreferenceDB = Pick<PgDatabase<PgQueryResultHKT>, 'select' | 'insert'>
 
@@ -22,7 +28,11 @@ export async function findOwnMemberPreference(db: PreferenceDB, orgId: string, u
   return row
 }
 
-export async function saveMemberNotifications(db: PreferenceDB, memberId: string, notifications: MemberPreferenceUpdate['notifications']) {
+export async function saveMemberNotifications(
+  db: PreferenceDB,
+  memberId: string,
+  notifications: NonNullable<MemberPreferenceUpdate['notifications']>,
+) {
   const [row] = await db.insert(memberPreference).values({ memberId, notifications })
     .onConflictDoUpdate({
       target: memberPreference.memberId,
@@ -36,11 +46,56 @@ export async function saveMemberNotifications(db: PreferenceDB, memberId: string
   return resolveMemberNotifications(row!.notifications)
 }
 
+export async function saveMemberPreference(
+  db: PreferenceDB,
+  memberId: string,
+  input: MemberPreferenceUpdate,
+) {
+  const updateSet: Record<string, unknown> = {
+    updatedAt: new Date(),
+  }
+  if (input.notifications !== undefined) {
+    updateSet.notifications = sql`${memberPreference.notifications} || ${JSON.stringify(input.notifications)}::jsonb`
+  }
+  if (input.locale !== undefined) {
+    updateSet.locale = input.locale
+  }
+  if (input.inbox_translation !== undefined) {
+    updateSet.inboxTranslation = sql`${memberPreference.inboxTranslation} || ${JSON.stringify(input.inbox_translation)}::jsonb`
+  }
+
+  const [row] = await db.insert(memberPreference).values({
+    memberId,
+    notifications: input.notifications ?? {},
+    locale: input.locale ?? null,
+    inboxTranslation: input.inbox_translation ?? {},
+  })
+    .onConflictDoUpdate({
+      target: memberPreference.memberId,
+      set: updateSet,
+    })
+    .returning({
+      notifications: memberPreference.notifications,
+      locale: memberPreference.locale,
+      inboxTranslation: memberPreference.inboxTranslation,
+    })
+
+  return {
+    notifications: resolveMemberNotifications(row!.notifications),
+    locale: resolveMemberLocale(row!.locale),
+    inbox_translation: resolveMemberInboxTranslation(row!.inboxTranslation),
+  }
+}
+
 export async function findStaffFeedbackRecipients(db: PreferenceDB, orgId: string, actorId: string) {
   const rows = await db.select({
     userId: member.userId,
     email: user.email,
-    preference: memberPreference,
+    userLocale: user.locale,
+    preference: {
+      notifications: memberPreference.notifications,
+      locale: memberPreference.locale,
+    },
   }).from(member)
     .innerJoin(user, eq(user.id, member.userId))
     .leftJoin(memberPreference, eq(memberPreference.memberId, member.id))
@@ -51,5 +106,9 @@ export async function findStaffFeedbackRecipients(db: PreferenceDB, orgId: strin
       ne(member.userId, actorId),
     ))
   return rows.filter(row => resolveMemberNotifications(row.preference?.notifications).staff_feedback_email_enabled)
-    .map(({ userId, email }) => ({ userId, email }))
+    .map(({ userId, email, userLocale, preference }) => ({
+      userId,
+      email,
+      locale: resolveMemberLocale(preference?.locale) ?? normalizeLocale(userLocale),
+    }))
 }

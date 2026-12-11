@@ -18,6 +18,7 @@ export async function createWebSourceTestDatabase() {
   for (const migration of ['0020_help_vector_index', '0021_ai_training']) {
     await db.exec(await readFile(new URL(`../../server/db/migrations/${migration}.sql`, import.meta.url), 'utf8'))
   }
+  await db.exec(`ALTER TABLE content_chunk ADD COLUMN IF NOT EXISTS locale varchar(16) NOT NULL DEFAULT 'en';`)
   const orgId = 'web-source-' + randomUUID()
   await pool.query('INSERT INTO organization(id) VALUES($1)', [orgId])
   return { db, pool, orgId }

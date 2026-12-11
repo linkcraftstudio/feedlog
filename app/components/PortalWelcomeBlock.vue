@@ -25,7 +25,7 @@ const hasContent = computed(() => props.title.trim().length > 0 || props.descrip
     >
       <NuxtLink :to="localePath('/dashboard/settings/portal')">
         <Icon name="lucide:pencil" size="14" />
-        Edit
+        {{ $t('common.edit') }}
       </NuxtLink>
     </Button>
 
@@ -36,7 +36,6 @@ const hasContent = computed(() => props.title.trim().length > 0 || props.descrip
       <ThemedMdPreview
         v-if="description"
         :model-value="description"
-        language="en-US"
         class="mt-2"
       />
     </div>

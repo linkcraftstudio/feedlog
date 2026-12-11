@@ -3,7 +3,7 @@ import { resolveAttachmentUrl } from '~/utils/attachment'
 
 definePageMeta({ layout: 'dashboard', middleware: 'admin' })
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const localePath = useLocalePath()
 
 const listSearch = ref('')
@@ -74,7 +74,7 @@ const pageNumbers = computed(() => {
 
 function formatListDate(iso: string | null) {
   if (!iso) return '-'
-  return new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric' }).format(new Date(iso))
+  return new Intl.DateTimeFormat(locale.value, { month: 'long', day: 'numeric', year: 'numeric' }).format(new Date(iso))
 }
 
 function displayDate(item: ChangelogAdminListItem) {
@@ -119,14 +119,16 @@ function handleSelect(id: string) {
         <div class="h-4 w-[1px] bg-border" />
         <span class="text-xs font-medium text-muted-foreground">{{ $t('changelog.admin.subtitle') }}</span>
       </div>
-      <button
-        type="button"
-        class="inline-flex h-9 items-center justify-center gap-1.5 rounded-md bg-primary px-4 text-xs font-bold text-primary-foreground hover:bg-primary/90"
-        @click="handleCreate"
-      >
-        <Icon name="lucide:plus" size="16" />
-        {{ $t('changelog.admin.create') }}
-      </button>
+      <div class="flex items-center gap-2">
+        <button
+          type="button"
+          class="inline-flex h-9 items-center justify-center gap-1.5 rounded-md bg-primary px-4 text-xs font-bold text-primary-foreground hover:bg-primary/90"
+          @click="handleCreate"
+        >
+          <Icon name="lucide:plus" size="16" />
+          {{ $t('changelog.admin.create') }}
+        </button>
+      </div>
     </header>
 
     <!-- Filter bar -->
@@ -227,6 +229,16 @@ function handleSelect(id: string) {
               <span class="inline-flex items-center gap-[6px] text-[12px] font-medium leading-[18px] text-muted-foreground">
                 <Icon name="lucide:clock" size="14" class="shrink-0 opacity-70" />
                 {{ displayDate(item) }}
+              </span>
+
+              <span
+                v-if="item.localeSummary && item.localeSummary.totalSupported > 1"
+                class="inline-flex h-[24px] items-center rounded-[6px] border px-[8px] text-[11px] font-semibold"
+                :class="item.localeSummary.outOfSyncCount > 0
+                  ? 'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-300'
+                  : 'border-border bg-secondary text-muted-foreground'"
+              >
+                {{ $t('multilingual.editor.translationsCount', { published: item.localeSummary.publishedCount, total: item.localeSummary.totalSupported }) }}
               </span>
             </div>
           </div>

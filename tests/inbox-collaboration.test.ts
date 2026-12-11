@@ -64,13 +64,15 @@ async function setupBaseSchema(db: PGlite) {
       name text,
       email text,
       image text,
+      locale varchar(16),
       is_anonymous boolean DEFAULT false,
       banned boolean DEFAULT false
     );
     CREATE TABLE organization (
       id text PRIMARY KEY,
       name text NOT NULL,
-      slug text NOT NULL
+      slug text NOT NULL,
+      metadata text
     );
     CREATE TABLE member (
       id text PRIMARY KEY,
@@ -147,10 +149,9 @@ async function setupBaseSchema(db: PGlite) {
     CREATE UNIQUE INDEX scheduled_task_reference ON scheduled_task(kind, ref_id) WHERE item_id IS NULL;
     CREATE UNIQUE INDEX scheduled_task_reply ON scheduled_task(item_id) WHERE kind = 'inbox_email';
     CREATE TABLE member_preference (
-      org_id text NOT NULL,
-      user_id text NOT NULL,
-      handoff_email boolean NOT NULL DEFAULT true,
-      PRIMARY KEY (org_id, user_id)
+      member_id text PRIMARY KEY,
+      locale varchar(16),
+      handoff_email boolean NOT NULL DEFAULT true
     );
     CREATE TABLE delay_message (
       id uuid PRIMARY KEY,

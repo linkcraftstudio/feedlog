@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { resolveAttachmentUrl } from '~/utils/attachment'
+import { formatLocaleDisplayName, normalizeLocale } from '#layers/feedlog/shared/constants/locales'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const localePath = useLocalePath()
 
 const CATEGORY_LABEL = computed<Record<string, string>>(() => ({
@@ -16,10 +17,24 @@ const CATEGORY_CLASS: Record<string, string> = {
   fixed: 'bg-success/10 text-success border-success/30',
 }
 
+definePageMeta({ publishedLocaleLinks: true })
+
 const route = useRoute()
 const slug = route.params.slug as string
 
-const { data: entry, error } = await useFetch<ChangelogListItem>(`/api/changelogs/${slug}`)
+const { data: entry, error } = await useFetch<ChangelogListItem>(`/api/changelogs/${slug}`, {
+  query: computed(() => ({ locale: locale.value })),
+})
+
+const fallbackBanner = computed(() => {
+  const from = normalizeLocale(entry.value?.fallbackFromLocale)
+  const req = normalizeLocale(locale.value)
+  if (!from || !req || from === req) return null
+  return t('multilingual.portal.fallbackBanner', {
+    fallback: formatLocaleDisplayName(from, locale.value),
+    requested: formatLocaleDisplayName(req, locale.value),
+  })
+})
 
 // Keep the not-found message, but answer 404 like the help article page does.
 if (import.meta.server && error.value) {
@@ -30,6 +45,8 @@ const coverUrl = computed(() => resolveAttachmentUrl(entry.value?.cover))
 
 const timeAgo = useTimeAgo()
 const formatDate = useFormatDate()
+
+usePublishedLocaleLinks(() => entry.value?.publishedLocales, () => `/changelog/${entry.value?.slug}`)
 
 usePageOg({
   kind: 'changelogEntry',
@@ -98,6 +115,11 @@ function badgeClass(cat: string) {
               <span class="text-muted-foreground/60">·</span>
               {{ timeAgo(entry.publishedAt) }}
             </span>
+          </div>
+
+          <div v-if="fallbackBanner" class="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3.5 py-2 text-xs text-muted-foreground">
+            <Icon name="lucide:languages" size="14" class="shrink-0 text-primary" />
+            <span>{{ fallbackBanner }}</span>
           </div>
 
           <h1 class="font-heading text-xl sm:text-2xl md:text-3xl font-bold leading-tight break-words">
