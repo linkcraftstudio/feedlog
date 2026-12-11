@@ -20,7 +20,16 @@ const command = {
 }
 
 export const replyInput = z
-  .object({ ...command, content: customerContent, notifyByEmail: z.boolean().optional() })
+  .object({
+    ...command,
+    content: customerContent,
+    notifyByEmail: z.boolean().optional(),
+    translationCache: z.object({
+      locale: z.string().min(2).max(16),
+      sourceLocale: z.string().min(2).max(16).optional(),
+      text: z.string().min(1).max(4000),
+    }).optional(),
+  })
   .strict()
 
 export const actionInput = z.discriminatedUnion('action', [
@@ -90,11 +99,19 @@ export const batchActionInput = z.discriminatedUnion('action', [
 
 export type BatchActionInput = z.infer<typeof batchActionInput>
 
+const booleanQueryFlag = z
+  .union([z.boolean(), z.enum(['1', '0', 'true', 'false'])])
+  .transform(v => v === true || v === 'true' || v === '1')
+  .optional()
+
 export const pageInput = z
   .object({
     beforeSeq: z.coerce.number().int().positive().safe().optional(),
     afterSeq: z.coerce.number().int().nonnegative().safe().optional(),
     limit: z.coerce.number().int().min(1).max(100).default(50),
+    locale: z.string().min(2).max(16).optional(),
+    translate: booleanQueryFlag,
+    itemIds: z.string().max(2019).optional(),
   })
   .refine((input) => input.beforeSeq === undefined || input.afterSeq === undefined)
 
@@ -107,10 +124,14 @@ export const listInput = z.object({
   sort: z.enum(['newest', 'oldest', 'activity_desc', 'waiting_asc', 'started_desc', 'priority_desc']).optional(),
   cursor: z.string().max(1000).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
+  locale: z.string().min(2).max(16).optional(),
+  translate: booleanQueryFlag,
+  ids: z.string().max(1500).optional(),
 })
 
 export const mentionsInput = z.object({
   filter: z.enum(['all', 'unread']).default('all'),
   cursor: z.string().max(1000).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
+  locale: z.string().min(2).max(16).optional(),
 })

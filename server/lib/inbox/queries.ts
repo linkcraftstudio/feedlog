@@ -1,15 +1,61 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
+import type { Content } from '../../../shared/agent/content'
 import { agentError, transaction } from '../agent/runtime'
+import { normalizeLanguageCode, normalizeLocale } from '../../../shared/constants/locales'
+import { resolveBrandGlossary, resolveMultilingual } from '../../../shared/utils/multilingual'
 import type { listInput, mentionsInput, pageInput } from '../../../shared/inbox/schemas'
+import { isTranslationConfigured, type TranslationCacheDb } from '../translation'
 import { conversationResult, takeoverPendingSql, type InboxRuntime, type ConversationRow } from './service'
+import { translateConversationItems } from './translation'
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+function parseUuidList(raw: string | undefined, max = 20): string[] {
+  if (!raw) return []
+  const ids = raw
+    .split(',')
+    .map(s => s.trim())
+    .filter(s => UUID_REGEX.test(s))
+  return [...new Set(ids)].slice(0, max)
+}
+
+async function loadInboxGlossary(runtime: InboxRuntime, orgId: string): Promise<string[]> {
+  try {
+    const { rows: [orgRow] } = await runtime.pool.query<{ name: string | null; metadata: string | null }>(
+      'SELECT name, metadata FROM organization WHERE id=$1 LIMIT 1',
+      [orgId],
+    )
+    const multilingual = resolveMultilingual(orgRow?.metadata)
+    return resolveBrandGlossary(orgRow?.name, multilingual.glossary)
+  } catch {
+    return []
+  }
+}
+
+function truncatePreview(text: string): string | null {
+  const clean = text.replace(/\s+/g, ' ').trim()
+  if (!clean) return null
+  return clean.length > 140 ? `${clean.slice(0, 140)}…` : clean
+}
+
+function extractPreviewFromParts(parts: unknown): string | null {
+  if (!Array.isArray(parts)) return null
+  const text = parts
+    .filter((p): p is { type: 'text'; text: string } => Boolean(p && typeof p === 'object' && p.type === 'text' && typeof p.text === 'string'))
+    .map(p => p.text)
+    .join(' ')
+  return truncatePreview(text)
+}
 
 export async function listConversations(
   runtime: InboxRuntime,
   orgId: string,
   input: z.infer<typeof listInput>,
   userId?: string,
+  options?: { db?: TranslationCacheDb },
 ) {
+  const requestedIds = parseUuidList(input.ids, 20)
   const effectiveQueue = input.queue ?? 'all'
   const effectiveSort = input.sort ?? (effectiveQueue === 'unassigned' ? 'waiting_asc' : 'activity_desc')
   const signature = createHash('sha256')
@@ -23,25 +69,29 @@ export async function listConversations(
   }
   const conditions = ['c.org_id=$1', 'c.last_seq>0']
 
-  if (effectiveQueue === 'mine') {
-    if (!userId) return { items: [], nextCursor: null }
-    conditions.push(`c.assignee_user_id=${bind(userId)}`)
-    conditions.push(`c.status IN ('open','pending','snoozed')`)
-  } else if (effectiveQueue === 'unassigned') {
-    conditions.push('c.assignee_user_id IS NULL')
-    conditions.push(`c.status IN ('open','pending')`)
-  } else if (input.assignee !== 'anyone') {
-    if (input.assignee === 'unassigned') conditions.push('c.assignee_user_id IS NULL')
-    else conditions.push(`c.assignee_user_id=${bind(input.assignee)}`)
-  }
+  if (requestedIds.length) {
+    conditions.push(`c.id = ANY(${bind(requestedIds)}::uuid[])`)
+  } else {
+    if (effectiveQueue === 'mine') {
+      if (!userId) return { items: [], nextCursor: null }
+      conditions.push(`c.assignee_user_id=${bind(userId)}`)
+      conditions.push(`c.status IN ('open','pending','snoozed')`)
+    } else if (effectiveQueue === 'unassigned') {
+      conditions.push('c.assignee_user_id IS NULL')
+      conditions.push(`c.status IN ('open','pending')`)
+    } else if (input.assignee !== 'anyone') {
+      if (input.assignee === 'unassigned') conditions.push('c.assignee_user_id IS NULL')
+      else conditions.push(`c.assignee_user_id=${bind(input.assignee)}`)
+    }
 
-  if (input.status !== 'all') conditions.push(`c.status=${bind(input.status)}`)
-  if (input.priority !== 'all') conditions.push(`c.priority=${bind(input.priority === 'high' ? 1 : 0)}`)
-  if (input.q) {
-    const pattern = bind(`%${input.q.replace(/[\\%_]/g, '\\$&')}%`)
-    conditions.push(
-      `(u.name ILIKE ${pattern} OR (NOT coalesce(u.is_anonymous,false) AND u.email ILIKE ${pattern}) OR c.title ILIKE ${pattern} OR EXISTS(SELECT 1 FROM conversation_item i,LATERAL jsonb_array_elements(i.content->'parts') p WHERE i.conversation_id=c.id AND p->>'type'='text' AND p->>'text' ILIKE ${pattern}))`,
-    )
+    if (input.status !== 'all') conditions.push(`c.status=${bind(input.status)}`)
+    if (input.priority !== 'all') conditions.push(`c.priority=${bind(input.priority === 'high' ? 1 : 0)}`)
+    if (input.q) {
+      const pattern = bind(`%${input.q.replace(/[\\%_]/g, '\\$&')}%`)
+      conditions.push(
+        `(u.name ILIKE ${pattern} OR (NOT coalesce(u.is_anonymous,false) AND u.email ILIKE ${pattern}) OR c.title ILIKE ${pattern} OR EXISTS(SELECT 1 FROM conversation_item i,LATERAL jsonb_array_elements(i.content->'parts') p WHERE i.conversation_id=c.id AND p->>'type'='text' AND p->>'text' ILIKE ${pattern}))`,
+      )
+    }
   }
 
   let orderBySql: string
@@ -126,10 +176,11 @@ export async function listConversations(
       customer_name: string | null
       customer_image: string | null
       customer_is_anonymous: boolean | null
+      customer_user_locale: string | null
     }
   >(
     `SELECT c.*, ${takeoverPendingSql} AS takeover_pending, ${cursorSelectSql}, ${unreadMentionSql},
-       u.name AS customer_name, u.image AS customer_image, u.is_anonymous AS customer_is_anonymous,
+       u.name AS customer_name, u.image AS customer_image, u.is_anonymous AS customer_is_anonymous, u.locale AS customer_user_locale,
        a.name AS assignee_name, a.image AS assignee_image
      FROM conversation c
      LEFT JOIN "user" u ON u.id = c.user_id
@@ -149,16 +200,155 @@ export async function listConversations(
         : [last.cursor_time, last.id, signature]
       : null
 
+  let workingLocale: string | null = normalizeLanguageCode(input.locale) ?? normalizeLocale(input.locale)
+  if (!workingLocale && userId) {
+    try {
+      const { rows: [pref] } = await runtime.pool.query<{ locale: string | null }>(
+        'SELECT mp.locale FROM member_preference mp JOIN member m ON m.id=mp.member_id WHERE m.organization_id=$1 AND m.user_id=$2 LIMIT 1',
+        [orgId, userId],
+      )
+      workingLocale = normalizeLocale(pref?.locale)
+    } catch {
+      // Graceful if minimal schema omits member_preference.
+    }
+  }
+  if (!workingLocale) {
+    try {
+      const { rows: [orgMeta] } = await runtime.pool.query<{ metadata: string | null }>(
+        'SELECT metadata FROM organization WHERE id=$1 LIMIT 1',
+        [orgId],
+      )
+      workingLocale = resolveMultilingual(orgMeta?.metadata).defaultLocale
+    } catch {
+      workingLocale = 'en'
+    }
+  }
+
+  const latestMap = new Map<string, {
+    latestItemId: string
+    translatedPreview: string | null
+    latestAuthorType: string
+    latestSourceLocale: string | null
+  }>()
+  const customerLocaleMap = new Map<string, string>()
+  if (items.length) {
+    try {
+      const convIds = items.map(r => r.id)
+      const { rows: customerLocaleRows } = await runtime.pool.query<{
+        conversation_id: string
+        source_locale: string | null
+      }>(
+        `SELECT DISTINCT ON (i.conversation_id)
+           i.conversation_id,
+           t.source_locale
+         FROM conversation_item i
+         JOIN content_translation t
+           ON t.entity_type = 'conversation_item'
+          AND t.entity_id = i.id
+          AND t.status = 'ready'
+          AND t.source_locale IS NOT NULL
+         WHERE i.conversation_id = ANY($1::uuid[])
+           AND i.author_type = 'customer'
+         ORDER BY i.conversation_id, i.seq DESC, t.updated_at DESC`,
+        [convIds],
+      )
+      for (const r of customerLocaleRows) {
+        const norm = normalizeLanguageCode(r.source_locale)
+        if (norm) customerLocaleMap.set(r.conversation_id, norm)
+      }
+
+      if (workingLocale) {
+        const { rows: latestRows } = await runtime.pool.query<{
+          conversation_id: string
+          item_id: string
+          author_type: string
+          source_locale: string | null
+          translated_parts: unknown
+        }>(
+          `SELECT DISTINCT ON (i.conversation_id)
+             i.conversation_id,
+             i.id AS item_id,
+             i.author_type,
+             t.source_locale,
+             t.payload->'parts' AS translated_parts
+           FROM conversation_item i
+           LEFT JOIN content_translation t
+             ON t.entity_type = 'conversation_item'
+            AND t.entity_id = i.id
+            AND t.locale = $2
+            AND t.status = 'ready'
+           WHERE i.conversation_id = ANY($1::uuid[])
+             AND i.author_type IN ('customer', 'staff', 'agent')
+           ORDER BY i.conversation_id, i.seq DESC`,
+          [convIds, workingLocale],
+        )
+        for (const r of latestRows) {
+          const translatedPreview = extractPreviewFromParts(r.translated_parts)
+          latestMap.set(r.conversation_id, {
+            latestItemId: r.item_id,
+            translatedPreview,
+            latestAuthorType: r.author_type,
+            latestSourceLocale: r.source_locale,
+          })
+        }
+
+        if (input.translate && options?.db && isTranslationConfigured()) {
+          const missingEntries = [...latestMap.entries()].filter(([, meta]) => !meta.translatedPreview)
+          if (missingEntries.length) {
+            const { rows: missingContents } = await runtime.pool.query<{ id: string; content: Content }>(
+              `SELECT i.id, i.content
+               FROM conversation_item i
+               JOIN conversation c ON c.id = i.conversation_id
+               WHERE c.org_id = $1 AND i.id = ANY($2::text[])`,
+              [orgId, missingEntries.map(([, meta]) => meta.latestItemId)],
+            )
+            if (missingContents.length) {
+              const glossary = await loadInboxGlossary(runtime, orgId)
+              const translated = await translateConversationItems({
+                db: options.db,
+                orgId,
+                rows: missingContents,
+                targetLocale: workingLocale,
+                glossary,
+              })
+              for (const [convId, meta] of missingEntries) {
+                const hit = translated.get(meta.latestItemId)
+                if (hit?.status !== 'ready') continue
+                meta.translatedPreview = extractPreviewFromParts(hit.payload.parts)
+                if (hit.sourceLocale) {
+                  if (!meta.latestSourceLocale) meta.latestSourceLocale = hit.sourceLocale
+                  if (meta.latestAuthorType === 'customer') {
+                    const norm = normalizeLanguageCode(hit.sourceLocale)
+                    if (norm) customerLocaleMap.set(convId, norm)
+                  }
+                }
+                latestMap.set(convId, meta)
+              }
+            }
+          }
+        }
+      }
+    } catch {
+      // Graceful if minimal PGlite test schema omits translation tables/columns.
+    }
+  }
+
   return {
-    items: items.map((row) => ({
-      ...conversationResult(row),
-      customer: {
-        id: row.user_id,
-        name: row.customer_name,
-        image: row.customer_image,
-        isAnonymous: row.customer_is_anonymous ?? false,
-      },
-    })),
+    items: items.map((row) => {
+      const latest = latestMap.get(row.id)
+      const derivedCustomerLocale = customerLocaleMap.get(row.id) ?? null
+      return {
+        ...conversationResult(row),
+        customerLocale: derivedCustomerLocale,
+        ...(latest ? { latestItemId: latest.latestItemId, translatedPreview: latest.translatedPreview } : {}),
+        customer: {
+          id: row.user_id,
+          name: row.customer_name,
+          image: row.customer_image,
+          isAnonymous: row.customer_is_anonymous ?? false,
+        },
+      }
+    }),
     nextCursor: nextCursorPayload ? Buffer.from(JSON.stringify(nextCursorPayload)).toString('base64url') : null,
   }
 }
@@ -169,7 +359,11 @@ export async function readInbox(
   id: string,
   page: z.infer<typeof pageInput>,
   userId?: string,
+  options?: { db?: TranslationCacheDb },
 ) {
+  const requestedItemIds = [...new Set(page.itemIds?.split(',').map(id => id.trim()).filter(id => id.length > 0 && id.length <= 100))].slice(0, 20)
+  let resolvedWorkingLocale: string | null = null
+
   const result = await transaction(
     runtime,
     async (client) => {
@@ -185,28 +379,109 @@ export async function readInbox(
       )
       if (!row) agentError(404, 'conversation_not_found', 'Conversation not found')
       const {
-        rows: [customer],
-      } = await client.query(
-        'SELECT id,name,image,coalesce(is_anonymous,false) AS "isAnonymous",CASE WHEN is_anonymous IS TRUE THEN NULL ELSE email END AS email FROM "user" WHERE id=$1',
+        rows: [customerRow],
+      } = await client.query<{
+        id: string
+        name: string | null
+        image: string | null
+        locale: string | null
+        isAnonymous: boolean
+        email: string | null
+      }>(
+        'SELECT id,name,image,locale,coalesce(is_anonymous,false) AS "isAnonymous",CASE WHEN is_anonymous IS TRUE THEN NULL ELSE email END AS email FROM "user" WHERE id=$1',
         [row.user_id],
       )
-      const ascending = page.afterSeq !== undefined
-      const { rows } = await client.query(
-        `SELECT i.*,u.name AS author_name,u.image AS author_image,u.is_anonymous AS author_is_anonymous
-         FROM conversation_item i
-         LEFT JOIN "user" u ON u.id=i.author_user_id
-         WHERE i.conversation_id=$1 AND ($2::bigint IS NULL OR i.seq${ascending ? '>' : '<'}$2)
-         ORDER BY i.seq ${ascending ? 'ASC' : 'DESC'}
-         LIMIT $3`,
-        [id, page.afterSeq ?? page.beforeSeq ?? null, page.limit + 1],
-      )
-      const items = rows.slice(0, page.limit)
+      const customer = customerRow
+        ? {
+            id: customerRow.id,
+            name: customerRow.name,
+            image: customerRow.image,
+            isAnonymous: customerRow.isAnonymous,
+            email: customerRow.email,
+          }
+        : customerRow
+      const ascending = requestedItemIds.length > 0 || page.afterSeq !== undefined
+      const { rows } = requestedItemIds.length > 0
+        ? await client.query(
+            `SELECT i.*,u.name AS author_name,u.image AS author_image,u.is_anonymous AS author_is_anonymous
+             FROM conversation_item i
+             LEFT JOIN "user" u ON u.id=i.author_user_id
+             WHERE i.conversation_id=$1 AND i.id=ANY($2::text[])
+             ORDER BY i.seq ASC`,
+            [id, requestedItemIds],
+          )
+        : await client.query(
+            `SELECT i.*,u.name AS author_name,u.image AS author_image,u.is_anonymous AS author_is_anonymous
+             FROM conversation_item i
+             LEFT JOIN "user" u ON u.id=i.author_user_id
+             WHERE i.conversation_id=$1 AND ($2::bigint IS NULL OR i.seq${ascending ? '>' : '<'}$2)
+             ORDER BY i.seq ${ascending ? 'ASC' : 'DESC'}
+             LIMIT $3`,
+            [id, page.afterSeq ?? page.beforeSeq ?? null, page.limit + 1],
+          )
+      const items = requestedItemIds.length > 0 ? rows : rows.slice(0, page.limit)
       if (!ascending) items.reverse()
       const { rows: emailTasks } = await client.query(
         `SELECT item_id,status,result,manual_retry,delivery_mode FROM scheduled_task
          WHERE kind='inbox_email' AND ref_id=$1`,
         [id],
       )
+
+      let workingLocale: string | null = normalizeLanguageCode(page.locale) ?? normalizeLocale(page.locale)
+      if (!workingLocale && userId) {
+        const { rows: [pref] } = await client.query<{ locale: string | null }>(
+          'SELECT mp.locale FROM member_preference mp JOIN member m ON m.id=mp.member_id WHERE m.organization_id=$1 AND m.user_id=$2 LIMIT 1',
+          [orgId, userId],
+        )
+        workingLocale = normalizeLocale(pref?.locale)
+      }
+      if (!workingLocale) {
+        const { rows: [orgMeta] } = await client.query<{ metadata: string | null }>(
+          'SELECT metadata FROM organization WHERE id=$1 LIMIT 1',
+          [orgId],
+        )
+        workingLocale = resolveMultilingual(orgMeta?.metadata).defaultLocale
+      }
+      resolvedWorkingLocale = workingLocale
+
+      const itemIds = items.map(i => i.id)
+      const transMap = new Map<string, { locale: string; sourceLocale: string | null; translatedParts: unknown; updatedAt: Date }>()
+      let derivedCustomerLocale: string | null = null
+      try {
+        if (workingLocale && itemIds.length) {
+          const { rows: transRows } = await client.query(
+            `SELECT entity_id AS item_id,locale,source_locale,payload->'parts' AS translated_parts,updated_at FROM content_translation
+             WHERE entity_type='conversation_item' AND locale=$1 AND entity_id=ANY($2::text[]) AND status='ready'`,
+            [workingLocale, itemIds],
+          )
+          for (const tr of transRows) {
+            transMap.set(tr.item_id, {
+              locale: tr.locale,
+              sourceLocale: tr.source_locale,
+              translatedParts: tr.translated_parts,
+              updatedAt: tr.updated_at,
+            })
+          }
+        }
+        const { rows: [latestCustomerTrans] } = await client.query<{ source_locale: string | null }>(
+          `SELECT t.source_locale
+           FROM conversation_item i
+           JOIN content_translation t
+             ON t.entity_type = 'conversation_item'
+            AND t.entity_id = i.id
+            AND t.status = 'ready'
+            AND t.source_locale IS NOT NULL
+           WHERE i.conversation_id = $1
+             AND i.author_type = 'customer'
+           ORDER BY i.seq DESC, t.updated_at DESC
+           LIMIT 1`,
+          [id],
+        )
+        derivedCustomerLocale = normalizeLanguageCode(latestCustomerTrans?.source_locale) ?? null
+      } catch {
+        // Graceful if minimal PGlite test schema omits content_translation.
+      }
+
       return {
         emails: Object.fromEntries(
           emailTasks.map((task) => [
@@ -218,7 +493,10 @@ export async function readInbox(
             },
           ]),
         ),
-        conversation: conversationResult(row),
+        conversation: {
+          ...conversationResult(row),
+          customerLocale: derivedCustomerLocale,
+        },
         customer,
         items: items.map((item) => ({
           id: item.id,
@@ -235,18 +513,60 @@ export async function readInbox(
           content: item.content,
           context: item.context,
           agentRunId: item.agent_run_id,
+          translation: transMap.get(item.id) ?? null,
           createdAt: item.created_at,
         })),
-        nextBeforeSeq: !ascending && rows.length > page.limit ? Number(items[0].seq) : null,
-        nextAfterSeq: items.length ? Number(items.at(-1).seq) : (page.afterSeq ?? Number(row.last_seq)),
-        hasMore: rows.length > page.limit,
+        nextBeforeSeq: requestedItemIds.length === 0 && !ascending && rows.length > page.limit ? Number(items[0].seq) : null,
+        nextAfterSeq: requestedItemIds.length > 0
+          ? Number(row.last_seq)
+          : (items.length ? Number(items.at(-1).seq) : (page.afterSeq ?? Number(row.last_seq))),
+        hasMore: requestedItemIds.length === 0 && rows.length > page.limit,
       }
     },
     true,
   )
 
+  if (page.translate && options?.db && resolvedWorkingLocale && isTranslationConfigured()) {
+    const missingRows = result.items
+      .filter(i => !i.translation && (i.authorType === 'customer' || i.authorType === 'staff' || i.authorType === 'agent'))
+      .map(i => ({ id: i.id, content: i.content as Content }))
+    if (missingRows.length) {
+      try {
+        const glossary = await loadInboxGlossary(runtime, orgId)
+        const translated = await translateConversationItems({
+          db: options.db,
+          orgId,
+          rows: missingRows,
+          targetLocale: resolvedWorkingLocale,
+          glossary,
+        })
+        for (const item of result.items) {
+          const hit = translated.get(item.id)
+          if (!hit || hit.status !== 'ready') continue
+          item.translation = {
+            locale: resolvedWorkingLocale,
+            sourceLocale: hit.sourceLocale,
+            translatedParts: hit.payload.parts,
+            updatedAt: hit.updatedAt ? new Date(hit.updatedAt) : new Date(),
+          }
+        }
+        for (let i = result.items.length - 1; i >= 0; i--) {
+          const item = result.items[i]!
+          if (item.authorType !== 'customer') continue
+          const src = normalizeLanguageCode(item.translation?.sourceLocale)
+          if (src) {
+            result.conversation.customerLocale = src
+            break
+          }
+        }
+      } catch {
+        // Non-fatal translation hydration failure
+      }
+    }
+  }
+
   // Opening a conversation automatically marks unread mentions for this user as read.
-  if (userId) {
+  if (userId && requestedItemIds.length === 0) {
     await runtime.pool.query(
       `UPDATE inbox_mention
        SET read_at = clock_timestamp()

@@ -13,6 +13,7 @@ const props = withDefaults(defineProps<{ query: string; autoTranslate?: boolean 
   autoTranslate: true,
 })
 
+const { locale } = useI18n()
 const localePath = useLocalePath()
 
 const hits = ref<SearchHit[]>([])
@@ -45,7 +46,7 @@ async function search(q: string, mine: number, translate = false) {
   fallback.value = false
   try {
     const result = await $fetch<SearchResponse>('/api/help/search', {
-      query: { q, ...(translate ? { translate: '1' } : {}) }, signal: controller.signal, retry: 0,
+      query: { q, locale: locale.value, ...(translate ? { translate: '1' } : {}) }, signal: controller.signal, retry: 0,
     })
     if (mine !== seq) return
     hits.value = result.data

@@ -4,6 +4,8 @@ import { and, asc, eq, sql } from 'drizzle-orm'
 import type { z } from 'zod'
 import { board, post } from '../db/schemas'
 import { createBoardSchema, updateBoardSchema } from '../../shared/schemas/board'
+import { normalizeLocale } from '../../shared/constants/locales'
+import { computeTranslationHash, readCachedTranslations, translateWithCache } from '../lib/translation'
 import { contentError, requireModerator, type ContentReader, type ContentContext } from './content-context'
 import { lockFeedback } from './feedback-lock'
 
@@ -47,13 +49,60 @@ export async function listBoards(context: ContentReader, input?: CursorPageInput
   const rows = await (input ? query.limit(input.limit + 1) : query)
   return page ? page.finish(rows) : { items: rows.map(({ cursorKey: _key, ...row }) => row), nextCursor: null }
 }
-export async function boardOverview(context: ContentReader, statuses?: string[]) {
+export async function boardOverview(
+  context: ContentReader,
+  statuses?: string[],
+  options?: { locale?: string; translate?: { allowTranslate: boolean; glossary: string[] } },
+) {
   const [page, totals] = await Promise.all([
     listBoards(context, undefined, statuses),
     context.db.select({ count: sql<number>`count(*)::int` }).from(post).where(and(...postFilterConditions({ orgId: context.orgId, status: statuses }))),
   ])
+  const targetLocale = normalizeLocale(options?.locale)
+  let translatedMap = new Map<string, { sourceLocale: string | null; payload: { title?: string; content?: string } }>()
+  if (targetLocale && page.items.length) {
+    const hashes = new Map(page.items.map(b => [b.id, computeTranslationHash({ title: b.name, content: b.description ?? '' })]))
+    translatedMap = options?.translate?.allowTranslate
+      ? await translateWithCache({
+          db: context.db,
+          orgId: context.orgId,
+          entityType: 'board',
+          targetLocale,
+          glossary: options.translate.glossary,
+          context: 'Feedback board category name and description',
+          items: page.items.map(b => ({
+            id: b.id,
+            sourceHash: hashes.get(b.id)!,
+            fields: {
+              title: b.name,
+              ...(b.description?.trim() ? { content: b.description } : {}),
+            },
+          })),
+        }).catch(() => new Map())
+      : await readCachedTranslations(context.db, 'board', page.items.map(b => b.id), targetLocale, hashes).catch(() => new Map())
+  }
   return {
-    data: page.items.map(({ id, name, description, position, feedbackCount, createdAt }) => ({ id, name, description, position, postCount: feedbackCount, createdAt })),
+    data: page.items.map(({ id, name, description, position, feedbackCount, createdAt }) => {
+      const hit = translatedMap.get(id)
+      return {
+        id,
+        name,
+        description,
+        position,
+        postCount: feedbackCount,
+        createdAt,
+        ...(targetLocale && hit
+          ? {
+              translation: {
+                locale: targetLocale,
+                sourceLocale: hit.sourceLocale,
+                name: hit.payload.title,
+                description: hit.payload.content ?? null,
+              },
+            }
+          : {}),
+      }
+    }),
     totalPostCount: totals[0]?.count ?? 0,
   }
 }

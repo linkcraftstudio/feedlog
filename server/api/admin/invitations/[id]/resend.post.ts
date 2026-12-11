@@ -24,6 +24,7 @@ export default defineEventHandler(async (event) => {
       expiresAt: invitation.expiresAt,
       orgName: organization.name,
       orgSlug: organization.slug,
+      orgMetadata: organization.metadata,
     })
     .from(invitation)
     .innerJoin(organization, eq(invitation.organizationId, organization.id))
@@ -45,11 +46,12 @@ export default defineEventHandler(async (event) => {
     return { sent: false, url }
   }
   const brandName = await emailBrandName()
+  const locale = resolveRequestLocale(event) ?? resolveMultilingual(row.orgMetadata).defaultLocale
   await sendEmail({
     fromName: brandName,
     to: row.email,
-    subject: invitationSubject(row.orgName, brandName),
-    html: renderInvitationEmail({ url, orgName: row.orgName, brandName }),
+    subject: invitationSubject(row.orgName, brandName, locale),
+    html: renderInvitationEmail({ url, orgName: row.orgName, brandName, locale }),
   })
   return { sent: true }
 })

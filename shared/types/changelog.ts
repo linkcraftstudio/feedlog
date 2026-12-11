@@ -27,6 +27,9 @@ export interface ChangelogListItem {
   publishedAt: string
   reactionCounts: Record<string, number>
   userReactions: string[]
+  publishedLocales?: string[]
+  resolvedLocale?: string
+  fallbackFromLocale?: string | null
 }
 
 // Admin list item (reads editing fields)
@@ -40,6 +43,12 @@ export interface ChangelogAdminListItem {
   publishedAt: string | null
   updatedAt: string
   author: ChangelogAuthor
+  localeSummary?: {
+    publishedCount: number
+    readyToCheckCount: number
+    outOfSyncCount: number
+    totalSupported: number
+  }
 }
 
 // Admin edit detail

@@ -70,6 +70,7 @@ function clearGuestToken(): void {
 
 export function useWidgetEmbed() {
   const nuxtApp = useNuxtApp()
+  const { locale } = useI18n()
   const token = ref<string | null>(null)
   const user = ref<WidgetEmbedUser | null>(null)
   const status = ref<WidgetEmbedStatus>('loading')
@@ -87,6 +88,7 @@ export function useWidgetEmbed() {
   async function widgetRequest(path: string, init: RequestInit = {}): Promise<Response> {
     const headers = new Headers(init.headers)
     if (init.body && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json')
+    if (locale.value) headers.set('x-feedlog-locale', locale.value)
     await nuxtApp.callHook('widget:request', { path, headers })
     if (token.value) headers.set('Authorization', `Bearer ${token.value}`)
     const res = await fetch(path, { ...init, credentials: 'omit', headers })

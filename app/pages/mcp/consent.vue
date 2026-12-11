@@ -13,7 +13,7 @@ type RequestError = { status?: number; statusCode?: number; data?: { message?: s
 definePageMeta({ layout: false })
 if (import.meta.server) useResponseHeader('Cache-Control').value = 'private, no-store'
 const { t } = useI18n()
-useHead({ title: 'Authorize FeedLog access', meta: [{ name: 'robots', content: 'noindex' }, { name: 'referrer', content: 'no-referrer' }] })
+useHead({ title: () => t('mcp.consentPageTitle'), meta: [{ name: 'robots', content: 'noindex' }, { name: 'referrer', content: 'no-referrer' }] })
 const route = useRoute()
 const oauthQuery = computed(() => (route.fullPath.split('?')[1] ?? '').split('#')[0] ?? '')
 const requestFetch = useRequestFetch()

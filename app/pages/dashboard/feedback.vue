@@ -6,7 +6,8 @@ const postDetailStore = usePostDetailStore()
 await callOnce(() => boardStore.fetchBoards())
 const { boards, boardMap } = storeToRefs(boardStore)
 const formatDate = useFormatDate()
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const feedbackTranslations = useFeedbackTranslations()
 
 // ---- Filter system ----
 
@@ -23,7 +24,7 @@ const fieldDefs = computed(() => [
   {
     key: 'boardId' as FieldKey, kind: 'enum' as const, label: t('dashboard.filter.board'), icon: 'lucide:layers',
     options: [
-      ...boards.value.map(b => ({ value: b.id, label: b.name })),
+      ...boards.value.map(b => ({ value: b.id, label: feedbackTranslations.getBoardName(b.id, boardMap.value.get(b.id) ?? b.name) })),
       { value: 'none', label: t('dashboard.filter.noBoard') },
     ],
   },
@@ -157,10 +158,48 @@ const { data: postsData, refresh: refreshPosts, status: fetchStatus } = await us
     order: sortOrder.value,
     page: currentPage.value,
     pageSize,
+    locale: locale.value,
   })),
 })
 
 const posts = computed(() => postsData.value?.data ?? [])
+
+function hydrateFeedbackTranslations(fetchRemote = false) {
+  if (posts.value.length) {
+    feedbackTranslations.seedFromSsr('post', posts.value)
+    if (fetchRemote && import.meta.client) {
+      void feedbackTranslations.requestBatch('post', posts.value.map(p => p.id))
+    }
+  }
+  if (fetchRemote && import.meta.client && boards.value.length) {
+    void feedbackTranslations.requestBoards(boards.value)
+  }
+}
+
+hydrateFeedbackTranslations(false)
+onMounted(() => hydrateFeedbackTranslations(true))
+watch(
+  [() => posts.value.map(p => p.id).join(','), () => boards.value.length, locale],
+  () => { hydrateFeedbackTranslations(true) },
+)
+
+function displayTitle(fb: PostListItem): string {
+  const entry = feedbackTranslations.getEntry('post', fb.id)
+  return (entry?.status === 'ready' && entry.payload?.title) ? entry.payload.title : fb.title
+}
+
+function displayExcerpt(fb: PostListItem): string | null {
+  const entry = feedbackTranslations.getEntry('post', fb.id)
+  return (entry?.status === 'ready' && entry.payload?.excerpt !== undefined) ? entry.payload.excerpt : fb.excerpt
+}
+
+function displayBoardName(boardId: string): string {
+  return feedbackTranslations.getBoardName(boardId, boardMap.value.get(boardId) ?? t('dashboard.feedback.unknownBoard'))
+}
+
+function isPostTranslating(fb: PostListItem): boolean {
+  return feedbackTranslations.isTranslating('post', fb.id, `${fb.title} ${fb.excerpt ?? ''}`)
+}
 const pagination = computed(() => postsData.value?.pagination ?? { page: 1, pageSize, total: 0 })
 const totalPages = computed(() => Math.ceil(pagination.value.total / pagination.value.pageSize))
 
@@ -398,11 +437,15 @@ function onPostDeleted(postId: string) {
                       {{ $t(statusLabelKey(fb.status)) }}
                     </span>
                     <span v-if="fb.boardId" class="text-[10px] font-medium text-muted-foreground">
-                      {{ boardMap.get(fb.boardId) ?? $t('dashboard.feedback.unknownBoard') }}
+                      {{ displayBoardName(fb.boardId) }}
                     </span>
                   </div>
-                  <h4 class="text-sm font-bold truncate">{{ fb.title }}</h4>
-                  <p class="text-[11px] text-muted-foreground truncate mt-0.5">{{ fb.excerpt }}</p>
+                  <h4 class="text-sm font-bold truncate">{{ displayTitle(fb) }}</h4>
+                  <p class="text-[11px] text-muted-foreground truncate mt-0.5">{{ displayExcerpt(fb) }}</p>
+                  <p v-if="isPostTranslating(fb)" class="mt-0.5 flex items-center gap-1 text-[10px] text-muted-foreground">
+                    <Icon name="lucide:loader-2" size="10" class="animate-spin text-primary/70" />
+                    <span>{{ $t('multilingual.inbox.translating') }}</span>
+                  </p>
                   <div class="flex items-center gap-3 mt-1.5 text-[11px] text-muted-foreground">
                     <div class="flex items-center gap-1">
                       <UserAvatar :author="fb.author" :size="4" />
@@ -473,8 +516,12 @@ function onPostDeleted(postId: string) {
                 <!-- Title -->
                 <td class="px-2 py-4 overflow-hidden">
                   <div class="flex flex-col max-w-full">
-                    <span class="text-sm font-bold group-hover:text-primary transition-colors truncate">{{ fb.title }}</span>
-                    <span class="text-[11px] text-muted-foreground truncate">{{ fb.excerpt }}</span>
+                    <span class="text-sm font-bold group-hover:text-primary transition-colors truncate">{{ displayTitle(fb) }}</span>
+                    <span class="text-[11px] text-muted-foreground truncate">{{ displayExcerpt(fb) }}</span>
+                    <span v-if="isPostTranslating(fb)" class="mt-0.5 flex items-center gap-1 text-[10px] text-muted-foreground">
+                      <Icon name="lucide:loader-2" size="10" class="animate-spin text-primary/70" />
+                      <span>{{ $t('multilingual.inbox.translating') }}</span>
+                    </span>
                   </div>
                 </td>
                 <!-- Board -->
@@ -482,9 +529,9 @@ function onPostDeleted(postId: string) {
                   <span
                     v-if="fb.boardId"
                     class="inline-block max-w-full truncate text-xs font-medium text-muted-foreground bg-muted px-2 py-1 rounded whitespace-nowrap"
-                    :title="boardMap.get(fb.boardId) ?? $t('dashboard.feedback.unknownBoard')"
+                    :title="displayBoardName(fb.boardId)"
                   >
-                    {{ boardMap.get(fb.boardId) ?? $t('dashboard.feedback.unknownBoard') }}
+                    {{ displayBoardName(fb.boardId) }}
                   </span>
                   <span v-else class="text-xs italic text-muted-foreground">—</span>
                 </td>

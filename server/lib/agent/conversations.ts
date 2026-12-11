@@ -5,12 +5,14 @@ import type { ChatInput, Content } from '../../../shared/agent/content'
 import { eventItem, recoverLocked, completeTakeoverLocked, type ConversationRow } from '../inbox/service'
 import type { RunTokenUsage } from '../../../shared/agent/usage'
 import { handling, type InboxStatus } from '../../../shared/inbox/state'
+import { normalizeLanguageCode } from '../../../shared/constants/locales'
 import { agentError, appendItem, lockConversation, transaction, type AgentRuntime, type Actor } from './runtime'
 
 export async function startRun(runtime: AgentRuntime, id: string, actor: Actor, input: ChatInput, firstAnswerDeadline = Date.now() + 120_000) {
   return transaction(runtime, async client => {
     // Serializes concurrent first sends before there is a row to lock.
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [id])
+    const initialLocale: string | null = normalizeLanguageCode(actor.customerLocale) ?? null
     if (input.action === 'send') {
       await client.query('INSERT INTO conversation (id,org_id,user_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [id, actor.orgId, actor.customerId])
     }
@@ -51,6 +53,9 @@ export async function startRun(runtime: AgentRuntime, id: string, actor: Actor, 
       const { rowCount: conflict } = await client.query('SELECT id FROM conversation_item WHERE id=$1', [triggerId])
       if (conflict) agentError(409, 'idempotency_conflict', 'Message already exists; retry its execution instead')
       item = await appendItem(client, { id: triggerId, conversationId: id, author: 'customer', userId: actor.customerId, content: input.message.content, context: input.message.context })
+      if (initialLocale) {
+        await client.query('UPDATE "user" SET locale=$2 WHERE id=$1 AND locale IS NULL', [actor.customerId, initialLocale])
+      }
     }
     if (conversation.status !== 'ai_handling') {
       if (conversation.status !== 'open') {

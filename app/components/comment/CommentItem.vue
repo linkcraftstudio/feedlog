@@ -3,6 +3,7 @@ defineOptions({ name: 'CommentItem' })
 
 const props = defineProps<{
   comment: CommentItem
+  postId?: string
   depth?: number
   replyingTo?: string // commentId that is being replied to
   editingId?: string // commentId that is being edited
@@ -60,6 +61,29 @@ const replyToName = computed(() => {
 const { confirm } = useConfirmDialog()
 const { t } = useI18n()
 const timeAgo = useTimeAgo()
+const feedbackTranslations = useFeedbackTranslations()
+
+const commentShowingTranslation = computed(() =>
+  feedbackTranslations.isShowingTranslation('comment', props.comment.id, { content: props.comment.content }),
+)
+
+const commentCanTranslate = computed(() =>
+  feedbackTranslations.canTranslate('comment', props.comment.id, { content: props.comment.content }),
+)
+
+const displayedContent = computed(() => {
+  if (!commentShowingTranslation.value) return props.comment.content
+  const entry = feedbackTranslations.getEntry('comment', props.comment.id)
+  return (entry?.status === 'ready' && entry.payload?.content) ? entry.payload.content : props.comment.content
+})
+
+const commentTranslationBadge = computed(() =>
+  feedbackTranslations.formatBadgeLabel('comment', props.comment.id, { content: props.comment.content }),
+)
+
+const commentTranslating = computed(() =>
+  feedbackTranslations.isTranslating('comment', props.comment.id, props.comment.content),
+)
 
 async function handleDelete() {
   const ok = await confirm({
@@ -151,7 +175,33 @@ async function handleDelete() {
 
         <!-- Read mode -->
         <template v-else>
-          <CommentContent :content="comment.content" />
+          <CommentContent :content="displayedContent" />
+          <div v-if="commentTranslating" class="mt-2 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+            <Icon name="lucide:loader-2" size="12" class="animate-spin" />
+            <span>{{ $t('multilingual.inbox.translating') }}</span>
+          </div>
+          <div v-else-if="commentShowingTranslation" class="mt-2 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+            <Icon name="lucide:languages" size="12" class="shrink-0" />
+            <span>{{ commentTranslationBadge }}</span>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              class="cursor-pointer underline-offset-2 transition-colors hover:text-foreground hover:underline"
+              @click="feedbackTranslations.toggleOriginal('comment', comment.id)"
+            >
+              {{ $t('multilingual.feedback.showOriginal') }}
+            </button>
+          </div>
+          <div v-else-if="postId && commentCanTranslate" class="mt-2 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+            <button
+              type="button"
+              class="inline-flex cursor-pointer items-center gap-1.5 underline-offset-2 transition-colors hover:text-foreground hover:underline"
+              @click="feedbackTranslations.translateComment(postId, comment.id)"
+            >
+              <Icon name="lucide:languages" size="12" class="shrink-0" />
+              <span>{{ feedbackTranslations.targetLanguageLabel }}</span>
+            </button>
+          </div>
           <div class="flex items-center gap-4" :class="depth ? 'mt-3' : 'mt-4'">
             <Button
               variant="subtle"
@@ -195,6 +245,7 @@ async function handleDelete() {
     <template v-for="reply in comment.children" :key="reply.id">
       <CommentItem
         :comment="reply"
+        :post-id="postId"
         :depth="(depth || 0) + 1"
         :reply-author-map="childReplyAuthorMap"
         :replying-to="replyingTo"

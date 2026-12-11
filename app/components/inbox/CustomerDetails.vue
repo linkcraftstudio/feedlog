@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { InboxCustomer, InboxConversation, InboxMember } from '#layers/feedlog/shared/inbox/types'
+import { formatLocaleDisplayName, normalizeLanguageCode } from '#layers/feedlog/shared/constants/locales'
 import InboxAssigneeMenu from '#layers/feedlog/app/components/inbox/AssigneeMenu.vue'
 
 const props = defineProps<{
@@ -25,9 +26,13 @@ const emit = defineEmits<{
   more: []
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { authorName } = useAuthorDisplay()
 const priorityDisabled = computed(() => props.busy || !props.canManage || props.conversation.status === 'closed')
+const customerLocaleLabel = computed(() => {
+  const code = normalizeLanguageCode(props.conversation.customerLocale)
+  return code ? formatLocaleDisplayName(code, locale.value) : null
+})
 </script>
 
 <template>
@@ -42,6 +47,10 @@ const priorityDisabled = computed(() => props.busy || !props.canManage || props.
         <Icon name="lucide:mail" size="14" class="shrink-0" />
         <a v-if="customer.email" :href="`mailto:${customer.email}`" :title="customer.email" class="min-w-0 break-all hover:text-primary">{{ customer.email }}</a>
         <span v-else>{{ t('inbox.noEmail') }}</span>
+      </div>
+      <div v-if="customerLocaleLabel" class="mt-2.5 flex min-w-0 items-center gap-2 text-xs text-muted-foreground" data-testid="inbox-customer-locale">
+        <Icon name="lucide:globe" size="14" class="shrink-0" />
+        <span class="truncate">{{ customerLocaleLabel }}</span>
       </div>
     </section>
     <section class="space-y-3 py-5">

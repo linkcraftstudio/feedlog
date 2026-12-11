@@ -41,13 +41,13 @@ export default defineEventHandler(async (event) => {
     .catch((err: unknown) => console.error('[widget] unread mark failed', err))
 
   // Resolve recipients synchronously so we can return the count; send async.
-  const { slug: orgSlug, brandColor } = await resolveOrgBranding(orgId)
+  const { slug: orgSlug, brandColor, defaultLocale } = await resolveOrgBranding(orgId)
   const recipients = orgSlug ? await resolvePostThreadRecipients(orgId, id, session.user.id) : []
 
   if (recipients.length > 0) {
     event.waitUntil(
       deliverToRecipients(orgId, orgSlug, brandColor, recipients, 'post.status_changed',
-        { to: body.status, note: body.note || undefined }, getRequestURL(event).origin)
+        { to: body.status, note: body.note || undefined }, getRequestURL(event).origin, defaultLocale)
         .catch((err: unknown) => console.error('[notifications] status notify failed', err)),
     )
   }

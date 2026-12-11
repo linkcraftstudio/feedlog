@@ -64,7 +64,8 @@ const { authorName } = useAuthorDisplay()
 // Board name
 const boardName = computed(() => {
   if (!post.value?.boardId) return null
-  return boardStore.boardMap.get(post.value.boardId) ?? null
+  const base = boardStore.boardMap.get(post.value.boardId)
+  return base ? feedbackTranslations.getBoardName(post.value.boardId, base) : null
 })
 
 // ---- Post editing state ----
@@ -74,9 +75,86 @@ const editContent = ref('')
 const editSaving = ref(false)
 const editError = ref('')
 const { confirm } = useConfirmDialog()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const timeAgo = useTimeAgo()
 const deleting = ref(false)
+const feedbackTranslations = useFeedbackTranslations()
+
+const postShowingTranslation = computed(() => {
+  if (!post.value) return false
+  return feedbackTranslations.isShowingTranslation('post', post.value.id, {
+    title: post.value.title,
+    content: post.value.content,
+  })
+})
+
+const postCanTranslate = computed(() => {
+  if (!post.value) return false
+  return feedbackTranslations.canTranslate('post', post.value.id, {
+    title: post.value.title,
+    content: post.value.content,
+  })
+})
+
+const displayedPostTitle = computed(() => {
+  if (!post.value) return ''
+  if (!postShowingTranslation.value) return post.value.title
+  const entry = feedbackTranslations.getEntry('post', post.value.id)
+  return (entry?.status === 'ready' && entry.payload?.title) ? entry.payload.title : post.value.title
+})
+
+const displayedPostContent = computed(() => {
+  if (!post.value) return ''
+  if (!postShowingTranslation.value) return post.value.content
+  const entry = feedbackTranslations.getEntry('post', post.value.id)
+  return (entry?.status === 'ready' && entry.payload?.content) ? entry.payload.content : post.value.content
+})
+
+const postTranslationBadge = computed(() => {
+  if (!post.value) return null
+  return feedbackTranslations.formatBadgeLabel('post', post.value.id, {
+    title: post.value.title,
+    content: post.value.content,
+  })
+})
+
+const postTranslating = computed(() =>
+  post.value
+    ? feedbackTranslations.isTranslating('post', post.value.id, `${post.value.title} ${post.value.content ?? ''}`)
+    : false,
+)
+
+function collectCommentItems(list: CommentItem[]): CommentItem[] {
+  const out: CommentItem[] = []
+  for (const item of list) {
+    if (item.type !== 'mergedPost') out.push(item)
+    for (const child of item.children ?? []) out.push(child)
+  }
+  return out
+}
+
+function hydrateDetailTranslations() {
+  const autoTranslate = feedbackTranslations.isDashboard.value
+  if (post.value) {
+    feedbackTranslations.seedFromSsr('post', [post.value])
+    if (import.meta.client && (autoTranslate || feedbackTranslations.isTranslationRequested('post', post.value.id))) {
+      void feedbackTranslations.requestPostDetail(post.value)
+    }
+  }
+  if (import.meta.client && boardStore.boards.length) {
+    void feedbackTranslations.requestBoards(boardStore.boards)
+  }
+  const commentItems = collectCommentItems(comments.value)
+  if (commentItems.length) {
+    feedbackTranslations.seedFromSsr('comment', commentItems)
+    if (import.meta.client && autoTranslate && post.value?.id) {
+      void feedbackTranslations.requestComments(post.value.id, commentItems.map(c => c.id))
+    }
+  }
+}
+
+onMounted(() => hydrateDetailTranslations())
+watch([() => post.value?.id, () => comments.value.length, locale], () => hydrateDetailTranslations())
 
 function startEditPost() {
   if (!post.value) return
@@ -106,8 +184,8 @@ async function saveEditPost() {
     await store.updatePost(props.slug, { title, content }, isOrgManager.value)
     editing.value = false
     emit('updated', { id: post.value.id, slug: post.value.slug, title, content })
-  } catch (e: any) {
-    editError.value = e.data?.message || t('post.detail.errors.saveFailed')
+  } catch (e: unknown) {
+    editError.value = (e as { data?: { message?: string } })?.data?.message || t('post.detail.errors.saveFailed')
   } finally {
     editSaving.value = false
   }
@@ -128,10 +206,10 @@ async function handleDeletePost() {
   try {
     await store.deletePost(props.slug)
     emit('deleted', postId)
-  } catch (e: any) {
+  } catch (e: unknown) {
     // Not editError: that line only renders inside the edit form, so a delete
     // failure there was indistinguishable from the button doing nothing.
-    toast.error(e.data?.message || t('post.detail.errors.deleteFailed'))
+    toast.error((e as { data?: { message?: string } })?.data?.message || t('post.detail.errors.deleteFailed'))
   } finally {
     deleting.value = false
   }
@@ -175,7 +253,6 @@ async function handleBoardChange(boardId: string | null) {
 
 // ---- Merge state ----
 const isMerged = computed(() => !!post.value?.mergedTo)
-const mergedCount = computed(() => post.value?.mergedCount ?? 0)
 const mergeDialogOpen = ref(false)
 const mergeDirection = ref<'bring' | 'push'>('bring')
 
@@ -195,12 +272,12 @@ async function handleUnmerge(postId: string) {
     await useApiFetch('/api/admin/posts/unmerge', { method: 'POST', body: { postId } })
     await store.fetchPost(props.slug)
     await store.fetchComments(props.slug, commentSort.value)
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('Unmerge failed:', e)
   }
 }
 
-async function handleSimilarMerge(direction: 'bring' | 'push', targetPost: any) {
+async function handleSimilarMerge(direction: 'bring' | 'push', targetPost: { id: string }) {
   if (!post.value) return
   const body = direction === 'bring'
     ? { canonicalPostId: post.value.id, mergedPostId: targetPost.id }
@@ -209,7 +286,7 @@ async function handleSimilarMerge(direction: 'bring' | 'push', targetPost: any) 
   try {
     await useApiFetch('/api/admin/posts/merge', { method: 'POST', body })
     await handleMerged()
-  } catch (e: any) {
+  } catch (e: unknown) {
     console.error('Merge failed:', e)
   }
 }
@@ -320,9 +397,9 @@ async function handleDeleteComment(commentId: string) {
   try {
     await store.deleteComment(props.slug, commentId)
   }
-  catch (e: any) {
+  catch (e: unknown) {
     // Uncaught, this rejected into nowhere and the comment silently stayed put.
-    toast.error(e.data?.message || t('post.detail.errors.deleteFailed'))
+    toast.error((e as { data?: { message?: string } })?.data?.message || t('post.detail.errors.deleteFailed'))
     return
   }
   emitCommentCount()
@@ -409,7 +486,7 @@ async function handleShare() {
               <div class="space-y-4">
                 <Input v-model="editTitle" class="h-10 text-lg font-heading font-bold" :placeholder="$t('post.detail.titlePlaceholder')" :maxlength="200" />
                 <div class="editor-preview-styled">
-                  <ThemedMdEditor v-model="editContent" language="en-US" :placeholder="$t('post.detail.editPlaceholder')" :preview="false" :max-length="10000" :toolbars="['bold', 'italic', 'strikeThrough', '-', 'title', 'unorderedList', 'orderedList', '-', 'link', 'image', 'code', 'codeRow', 'table', '-', 'previewOnly']" :style="{ height: '280px' }" @on-upload-img="onUploadImg" />
+                  <ThemedMdEditor v-model="editContent" :placeholder="$t('post.detail.editPlaceholder')" :preview="false" :max-length="10000" :toolbars="['bold', 'italic', 'strikeThrough', '-', 'title', 'unorderedList', 'orderedList', '-', 'link', 'image', 'code', 'codeRow', 'table', '-', 'previewOnly']" :style="{ height: '280px' }" @on-upload-img="onUploadImg" />
                 </div>
                 <p v-if="editError" class="text-sm text-destructive">{{ editError }}</p>
                 <div class="flex items-center gap-3 justify-end">
@@ -421,7 +498,7 @@ async function handleShare() {
             <template v-else>
               <div class="flex items-start gap-3 mb-3">
                 <div class="flex-1 min-w-0 flex items-center gap-2">
-                  <h2 class="font-heading text-2xl font-bold min-w-0 break-words">{{ post.title }}</h2>
+                  <h2 class="font-heading text-2xl font-bold min-w-0 break-words">{{ displayedPostTitle }}</h2>
                   <!-- <span v-if="mergedCount > 0" class="inline-flex items-center gap-1 text-xs font-bold text-muted-foreground bg-secondary px-2 py-0.5 rounded-md shrink-0">
                     <Icon name="lucide:git-merge" size="12" /> {{ mergedCount }}
                   </span> -->
@@ -450,7 +527,33 @@ async function handleShare() {
                   </DropdownMenu>
                 </div>
               </div>
-              <PostContent v-if="post.content" :content="post.content" />
+              <div v-if="postTranslating" class="mb-3 flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Icon name="lucide:loader-2" size="13" class="animate-spin" />
+                <span>{{ $t('multilingual.inbox.translating') }}</span>
+              </div>
+              <div v-else-if="postShowingTranslation" class="mb-3 flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Icon name="lucide:languages" size="13" class="shrink-0" />
+                <span>{{ postTranslationBadge }}</span>
+                <span aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  class="cursor-pointer underline-offset-2 transition-colors hover:text-foreground hover:underline"
+                  @click="feedbackTranslations.toggleOriginal('post', post.id)"
+                >
+                  {{ $t('multilingual.feedback.showOriginal') }}
+                </button>
+              </div>
+              <div v-else-if="postCanTranslate" class="mb-3 flex items-center gap-1.5 text-xs text-muted-foreground">
+                <button
+                  type="button"
+                  class="inline-flex cursor-pointer items-center gap-1.5 underline-offset-2 transition-colors hover:text-foreground hover:underline"
+                  @click="feedbackTranslations.translatePostDetail(post)"
+                >
+                  <Icon name="lucide:languages" size="13" class="shrink-0" />
+                  <span>{{ feedbackTranslations.targetLanguageLabel }}</span>
+                </button>
+              </div>
+              <PostContent v-if="post.content" :content="displayedPostContent" />
               <div v-else class="h-20 bg-muted rounded animate-pulse" />
             </template>
           </div>
@@ -483,7 +586,7 @@ async function handleShare() {
         </div>
         <div v-else-if="comments.length > 0" class="space-y-4 pt-2 transition-opacity duration-200" :class="commentLoading ? 'opacity-60 pointer-events-none' : ''">
           <template v-for="comment in comments" :key="comment.id">
-            <CommentItem :comment="comment" :replying-to="replyingTo?.parentId === comment.id ? replyingTo.commentId : undefined" :editing-id="editingCommentId ?? undefined" :submitting="commentSubmitting" @reply="handleReply" @like="handleLike" @reply-submit="handleReplySubmit" @reply-cancel="replyingTo = null" @edit="handleEditComment" @edit-submit="handleEditCommentSubmit" @edit-cancel="handleEditCommentCancel" @delete="handleDeleteComment" @load-more-children="store.loadMoreChildren(slug, $event)" @unmerge="handleUnmerge" />
+            <CommentItem :comment="comment" :post-id="post.id" :replying-to="replyingTo?.parentId === comment.id ? replyingTo.commentId : undefined" :editing-id="editingCommentId ?? undefined" :submitting="commentSubmitting" @reply="handleReply" @like="handleLike" @reply-submit="handleReplySubmit" @reply-cancel="replyingTo = null" @edit="handleEditComment" @edit-submit="handleEditCommentSubmit" @edit-cancel="handleEditCommentCancel" @delete="handleDeleteComment" @load-more-children="store.loadMoreChildren(slug, $event)" @unmerge="handleUnmerge" />
           </template>
         </div>
         <div v-else class="flex flex-col items-center justify-center py-12 text-center">

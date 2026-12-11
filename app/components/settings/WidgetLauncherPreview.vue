@@ -236,7 +236,7 @@ function closePanel() {
               <span
                 v-if="isTab"
                 class="text-xs font-semibold [writing-mode:vertical-rl]"
-              >Help</span><Icon
+              >{{ $t('settings.widget.previewTabLabel') }}</span><Icon
                 v-else
                 name="lucide:square-pen"
                 size="26"

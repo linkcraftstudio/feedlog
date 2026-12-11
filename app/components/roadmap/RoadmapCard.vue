@@ -1,6 +1,7 @@
 <script setup lang="ts">
-defineProps<{
+const props = defineProps<{
   post: PostListItem
+  translate?: boolean
 }>()
 
 defineEmits<{
@@ -12,6 +13,59 @@ defineExpose({ el: cardEl })
 
 const boardStore = useBoardStore()
 const { boardMap } = storeToRefs(boardStore)
+const feedbackTranslations = useFeedbackTranslations()
+
+const showingTranslation = computed(() =>
+  props.translate
+    ? feedbackTranslations.isShowingTranslation('post', props.post.id, {
+        title: props.post.title,
+        excerpt: props.post.excerpt,
+      })
+    : false,
+)
+
+const canTranslate = computed(() =>
+  props.translate && !feedbackTranslations.isDashboard.value
+    ? feedbackTranslations.canTranslate('post', props.post.id, {
+        title: props.post.title,
+        excerpt: props.post.excerpt,
+      })
+    : false,
+)
+
+const translationBadge = computed(() =>
+  showingTranslation.value
+    ? feedbackTranslations.formatBadgeLabel('post', props.post.id, {
+        title: props.post.title,
+        excerpt: props.post.excerpt,
+      })
+    : null,
+)
+
+const displayTitle = computed(() => {
+  if (!showingTranslation.value) return props.post.title
+  const entry = feedbackTranslations.getEntry('post', props.post.id)
+  return (entry?.status === 'ready' && entry.payload?.title) ? entry.payload.title : props.post.title
+})
+
+const displayExcerpt = computed(() => {
+  if (!showingTranslation.value) return props.post.excerpt
+  const entry = feedbackTranslations.getEntry('post', props.post.id)
+  return (entry?.status === 'ready' && entry.payload?.excerpt !== undefined) ? entry.payload.excerpt : props.post.excerpt
+})
+
+const boardLabel = computed(() => {
+  if (!props.post.boardId) return null
+  const base = boardMap.value.get(props.post.boardId)
+  if (!base) return null
+  return props.translate ? feedbackTranslations.getBoardName(props.post.boardId, base) : base
+})
+
+const isTranslating = computed(() =>
+  props.translate
+    ? feedbackTranslations.isTranslating('post', props.post.id, `${props.post.title} ${props.post.excerpt ?? ''}`)
+    : false,
+)
 </script>
 
 <template>
@@ -23,17 +77,51 @@ const { boardMap } = storeToRefs(boardStore)
     <h4
       class="text-base font-bold mb-2 leading-tight truncate"
     >
-      {{ post.title }}
+      {{ displayTitle }}
     </h4>
-    <p class="text-xs text-muted-foreground line-clamp-1 mb-4">{{ post.excerpt }}</p>
+    <p class="text-xs text-muted-foreground line-clamp-1 mb-4">{{ displayExcerpt }}</p>
+    <p v-if="isTranslating" class="-mt-2 mb-3 flex items-center gap-1 text-[10px] text-muted-foreground" @click.stop>
+      <Icon name="lucide:loader-2" size="10" class="animate-spin" />
+      <span>{{ $t('multilingual.inbox.translating') }}</span>
+    </p>
+    <div
+      v-else-if="!feedbackTranslations.isDashboard.value && showingTranslation"
+      class="-mt-2 mb-3 flex items-center gap-1.5 text-[10px] text-muted-foreground"
+      @click.stop
+    >
+      <Icon name="lucide:languages" size="11" class="shrink-0" />
+      <span class="truncate">{{ translationBadge }}</span>
+      <span aria-hidden="true">·</span>
+      <button
+        type="button"
+        class="shrink-0 cursor-pointer underline-offset-2 transition-colors hover:text-foreground hover:underline"
+        @click="feedbackTranslations.toggleOriginal('post', post.id)"
+      >
+        {{ $t('multilingual.feedback.showOriginal') }}
+      </button>
+    </div>
+    <div
+      v-else-if="canTranslate"
+      class="-mt-2 mb-3 flex items-center gap-1 text-[10px] text-muted-foreground"
+      @click.stop
+    >
+      <button
+        type="button"
+        class="inline-flex cursor-pointer items-center gap-1 underline-offset-2 transition-colors hover:text-foreground hover:underline"
+        @click="feedbackTranslations.translatePost(post)"
+      >
+        <Icon name="lucide:languages" size="11" class="shrink-0" />
+        <span>{{ feedbackTranslations.targetLanguageLabel }}</span>
+      </button>
+    </div>
 
     <!-- Bottom meta -->
     <div class="flex items-center justify-between mt-auto pt-4 border-t border-dashed border-border/50">
       <span
-        v-if="post.boardId && boardMap.get(post.boardId)"
+        v-if="boardLabel"
         class="text-[10px] font-bold text-muted-foreground"
       >
-        {{ boardMap.get(post.boardId) }}
+        {{ boardLabel }}
       </span>
       <span v-else />
       <div class="flex items-center gap-3 text-muted-foreground">

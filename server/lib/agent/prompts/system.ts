@@ -16,6 +16,7 @@ export interface AgentPromptArticle {
 
 export interface AgentPromptContext {
   websiteSourcesAvailable?: boolean
+  preferredLocale?: string
   productName: string
   boards: AgentPromptBoard[]
   supportEmail?: string | null

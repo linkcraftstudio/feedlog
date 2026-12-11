@@ -4,13 +4,17 @@ definePageMeta({ layout: 'dashboard', middleware: 'admin' })
 const { t } = useI18n()
 const boardStore = useBoardStore()
 const postDetailStore = usePostDetailStore()
+const feedbackTranslations = useFeedbackTranslations()
 await callOnce(() => boardStore.fetchBoards())
-const { boards } = storeToRefs(boardStore)
+const { boards, boardMap } = storeToRefs(boardStore)
 
 const selectedBoard = ref('all')
 const boardOptions = computed(() => [
   { value: 'all', label: t('dashboard.allBoards') },
-  ...boards.value.map(b => ({ value: b.id, label: b.name })),
+  ...boards.value.map(b => ({
+    value: b.id,
+    label: feedbackTranslations.getBoardName(b.id, boardMap.value.get(b.id) ?? b.name),
+  })),
 ])
 
 const activeBoardId = computed(() =>

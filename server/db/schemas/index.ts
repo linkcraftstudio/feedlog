@@ -43,8 +43,10 @@ export type { WidgetCustomRule } from './widget'
 export {
   helpCollection,
   helpArticle,
+  helpArticleLocale,
   helpCollectionRelations,
   helpArticleRelations,
+  helpArticleLocaleRelations,
 } from './help'
 
 // Custom type for pgvector's vector column
@@ -205,6 +207,21 @@ export const changelog = pgTable('changelog', {
   index('idx_changelog_pub_content_trgm').using('gist', sql`${t.publishedContent} gist_trgm_ops`),
 ])
 
+export const changelogLocale = pgTable('changelog_locale', {
+  changelogId: uuid('changelog_id').notNull().references(() => changelog.id, { onDelete: 'cascade' }),
+  locale: varchar({ length: 16 }).notNull(),
+  title: varchar({ length: 70 }).notNull().default(''),
+  content: text().notNull().default(''),
+  publishedTitle: varchar('published_title', { length: 70 }),
+  publishedContent: text('published_content'),
+  status: varchar({ length: 20 }).notNull().default('draft'),
+  publishedAt: timestamp('published_at', { withTimezone: true }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.changelogId, t.locale] }),
+  index('idx_changelog_locale_lookup').on(t.locale, t.status),
+])
+
 export const changelogReaction = pgTable('changelog_reaction', {
   changelogId: uuid('changelog_id').notNull(),
   userId: text('user_id').notNull(),
@@ -278,6 +295,11 @@ export const changelogRelations = relations(changelog, ({ one, many }) => ({
   organization: one(organization, { fields: [changelog.orgId], references: [organization.id] }),
   author: one(user, { fields: [changelog.authorId], references: [user.id] }),
   reactions: many(changelogReaction),
+  locales: many(changelogLocale),
+}))
+
+export const changelogLocaleRelations = relations(changelogLocale, ({ one }) => ({
+  changelog: one(changelog, { fields: [changelogLocale.changelogId], references: [changelog.id] }),
 }))
 
 export const changelogReactionRelations = relations(changelogReaction, ({ one }) => ({
@@ -288,3 +310,4 @@ export * from './scheduler'
 
 export * from './oauth'
 export * from './content-chunk'
+export * from './translation'

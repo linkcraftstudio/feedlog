@@ -1,4 +1,4 @@
-import { findOwnMemberPreference, saveMemberNotifications } from '../../services/member-preferences'
+import { findOwnMemberPreference, saveMemberPreference } from '../../services/member-preferences'
 import { updateMemberPreferenceSchema } from '../../../shared/schemas/member-preference'
 
 export default defineEventHandler(async (event) => {
@@ -8,7 +8,17 @@ export default defineEventHandler(async (event) => {
   const db = useDB()
   const row = await findOwnMemberPreference(db, orgId, session.user.id)
   if (!row) throw createError({ statusCode: 403, message: 'Not a member of this organization' })
-  const notifications = await saveMemberNotifications(db, row.memberId, parsed.data.notifications)
+  const saved = await saveMemberPreference(db, row.memberId, parsed.data)
+  if (parsed.data.locale) {
+    // Sync user.locale as well so transactional & notification emails follow
+    // the personal language saved in Profile -> Language.
+    await syncUserLocale(session.user.id, parsed.data.locale)
+  }
   setResponseHeader(event, 'Cache-Control', 'private, no-store')
-  return { notifications, organization: row.organization, email: row.email, role: row.role }
+  return {
+    ...saved,
+    organization: row.organization,
+    email: row.email,
+    role: row.role,
+  }
 })

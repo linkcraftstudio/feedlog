@@ -3,8 +3,8 @@ const props = defineProps<{ value?: string | null; kind: 'sync' | 'published' }>
 const { t, locale } = useI18n()
 const date = computed(() => props.value ? new Date(props.value) : null)
 const label = computed(() => t(props.kind === 'sync' ? 'aiTraining.list.lastSync' : 'aiTraining.list.publishedAt'))
-const formatted = computed(() => date.value ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(date.value) : '—')
-const description = computed(() => date.value ? `${label.value}: ${new Intl.DateTimeFormat(locale.value === 'zh' ? 'zh-CN' : 'en-US', {
+const formatted = computed(() => date.value ? new Intl.DateTimeFormat(locale.value, { month: 'short', day: 'numeric', year: 'numeric' }).format(date.value) : '—')
+const description = computed(() => date.value ? `${label.value}: ${new Intl.DateTimeFormat(locale.value, {
   dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Shanghai', hour12: false,
 }).format(date.value)}` : t(props.kind === 'sync' ? 'aiTraining.noSuccessfulUpdate' : 'aiTraining.manage.unpublished'))
 </script>

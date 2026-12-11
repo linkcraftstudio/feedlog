@@ -23,7 +23,7 @@ watch(() => JSON.stringify(props.source && [props.source.id, props.source.freque
 }, { immediate: true })
 const changed = computed(() => props.source && (frequency.value !== props.source.frequency || (frequency.value !== 'manual' && paused.value) !== props.source.paused || excludes.value !== props.source.excludes))
 const frequencyLabels = computed(() => ({ weekly: t('aiTraining.frequency.weekly'), biweekly: t('aiTraining.frequency.biweekly'), monthly: t('aiTraining.frequency.monthly'), manual: t('aiTraining.frequency.manual') }))
-const format = (value?: string | null) => value ? new Intl.DateTimeFormat(locale.value === 'zh' ? 'zh-CN' : 'en-US', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Shanghai', hour12: false }).format(new Date(value)) : t('aiTraining.noSuccessfulUpdate')
+const format = (value?: string | null) => value ? new Intl.DateTimeFormat(locale.value, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Shanghai', hour12: false }).format(new Date(value)) : t('aiTraining.noSuccessfulUpdate')
 const autoUpdate = computed({
   get: () => frequency.value !== 'manual' && !paused.value,
   set: (value: boolean) => { paused.value = !value; if (value && frequency.value === 'manual') frequency.value = 'weekly' },

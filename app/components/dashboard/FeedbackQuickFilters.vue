@@ -12,6 +12,9 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const boardStore = useBoardStore()
+const { boardMap } = storeToRefs(boardStore)
+const feedbackTranslations = useFeedbackTranslations()
 
 const boardsOpen = ref(true)
 
@@ -22,7 +25,7 @@ const statuses = computed(() => STATUS_OPTIONS.map(s => ({
 })))
 
 const boardEntries = computed(() => [
-  ...props.boards.map(b => ({ value: b.id, label: b.name })),
+  ...props.boards.map(b => ({ value: b.id, label: feedbackTranslations.getBoardName(b.id, boardMap.value.get(b.id) ?? b.name) })),
   { value: 'none', label: t('dashboard.filter.noBoard') },
 ])
 

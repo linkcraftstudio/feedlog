@@ -40,7 +40,7 @@ test('patch only accepts the documented boolean and rejects identity overrides',
 async function fixture() {
   const client = new PGlite()
   await client.exec(`
-    CREATE TABLE "user" (id text PRIMARY KEY, name text NOT NULL, email text NOT NULL);
+    CREATE TABLE "user" (id text PRIMARY KEY, name text NOT NULL, email text NOT NULL, locale varchar(16));
     CREATE TABLE organization (id text PRIMARY KEY, name text NOT NULL);
     CREATE TABLE member (
       id text PRIMARY KEY,
@@ -49,7 +49,7 @@ async function fixture() {
       role text NOT NULL,
       suspended_at timestamp
     );
-    INSERT INTO "user" VALUES
+    INSERT INTO "user"(id, name, email) VALUES
       ('a', 'Alex', 'a@example.com'), ('b', 'Blair', 'b@example.com'),
       ('c', 'Casey', 'c@example.com'), ('actor', 'Actor', 'actor@example.com');
     INSERT INTO organization VALUES ('one', 'First workspace'), ('two', 'Second workspace');
@@ -59,6 +59,10 @@ async function fixture() {
       ('two-a', 'a', 'two', 'owner');
   `)
   await client.exec(await readFile(new URL('../server/db/migrations/0016_member_preferences.sql', import.meta.url), 'utf8'))
+  await client.exec(`
+    ALTER TABLE member_preference ADD COLUMN IF NOT EXISTS locale varchar(16);
+    ALTER TABLE member_preference ADD COLUMN IF NOT EXISTS inbox_translation jsonb NOT NULL DEFAULT '{}'::jsonb;
+  `)
   return { client, db: drizzle(client) }
 }
 

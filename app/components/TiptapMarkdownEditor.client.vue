@@ -4,7 +4,7 @@ import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from '~
 import { createMarkdownCodeView, type CodeLanguageControl } from '~/lib/markdown-code-view'
 import MarkdownAddressDialog from './MarkdownAddressDialog.vue'
 import MarkdownEditorShell from './MarkdownEditorShell.vue'
-import { toolbarFormats, toolbarLabels, createMarkdownToolbarOverflow, normalizeMarkdownClipboard, type UploadImgCallBack } from '~/lib/markdown-editor-ui'
+import { buildToolbarLabels, resolveEditorLocale, toolbarFormats, createMarkdownToolbarOverflow, normalizeMarkdownClipboard, type UploadImgCallBack } from '~/lib/markdown-editor-ui'
 import { EditorContent, useEditor } from '@tiptap/vue-3'
 import { Extension } from '@tiptap/core'
 import type { Mark } from '@tiptap/pm/model'
@@ -28,11 +28,17 @@ const props = withDefaults(defineProps<{
   sanitize?: (html: string) => string,
   onUploadImg?: (files: File[], callback: UploadImgCallBack) => void | Promise<void>,
   onOnUploadImg?: (files: File[], callback: UploadImgCallBack) => void | Promise<void>,
-}>(), { modelValue: '', placeholder: '', language: 'en-US', toolbars: () => [], footers: undefined, maxLength: undefined, sanitize: undefined, onUploadImg: undefined, onOnUploadImg: undefined })
+}>(), { modelValue: '', placeholder: '', language: undefined, toolbars: () => [], footers: undefined, maxLength: undefined, sanitize: undefined, onUploadImg: undefined, onOnUploadImg: undefined })
 const emit = defineEmits<{ 'update:modelValue': [value: string], onChange: [value: string], onSave: [value: string, html: Promise<string>], onFocus: [event: FocusEvent], onBlur: [event: FocusEvent] }>()
 const theme = useEditorTheme()
-const { t } = useI18n()
-const localize = (key: string) => t(`markdownEditor.${key}`, {}, { locale: props.language === 'zh-CN' ? 'zh' : 'en' })
+const { t, locale } = useI18n()
+const explicitLocale = computed(() => resolveEditorLocale(props.language))
+const activeEditorLocale = computed(() => explicitLocale.value ?? resolveEditorLocale(locale.value) ?? 'en')
+const localize = (key: string) => (
+  explicitLocale.value
+    ? t(`markdownEditor.${key}`, {}, { locale: explicitLocale.value })
+    : t(`markdownEditor.${key}`)
+)
 const shell = ref<InstanceType<typeof MarkdownEditorShell>>()
 const manager = createMarkdownManager()
 let loaded = loadMarkdown(props.modelValue, manager)
@@ -44,7 +50,7 @@ const error = ref('')
 const addressKind = ref<'link' | 'image'>()
 const address = ref('')
 const description = ref('')
-const labels = computed(() => toolbarLabels[props.language === 'zh-CN' ? 'zh' : 'en'])
+const labels = computed(() => buildToolbarLabels(localize, activeEditorLocale.value))
 function openAddress(kind: 'link' | 'image') {
   if (kind === 'link' && editor.value?.isActive('link')) editor.value.commands.extendMarkRange('link')
   preparedDoc = editor.value?.state.doc

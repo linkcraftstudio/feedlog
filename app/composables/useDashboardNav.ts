@@ -42,6 +42,7 @@ export function useDashboardNav(): DashboardNav {
     ]),
     settingsNav: computed(() => [
       { label: t('nav.workspace'), to: '/dashboard/settings/workspace', icon: 'lucide:building-2' },
+      { label: t('dashboard.nav.languagesSettings'), to: '/dashboard/settings/languages', icon: 'lucide:languages' },
       { label: t('nav.members'), to: '/dashboard/members', icon: 'lucide:users' },
       { label: t('dashboard.nav.ssoSettings'), to: '/dashboard/developer/sso', icon: 'lucide:key-round' },
       ...(authConfig.value?.mcp && ['owner', 'manager', 'contributor'].includes(org.value.role ?? '')

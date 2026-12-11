@@ -2,8 +2,15 @@ import { timestampCursorKey } from './query-pagination'
 import { feedbackRecord } from './feedback'
 import { eq, and, desc, asc, sql, isNull, isNotNull, inArray } from 'drizzle-orm'
 import { comment, commentLike, user, post, member } from '../db/schemas'
+import { computeTranslationHash, readCachedTranslations, translateWithCache } from '../lib/translation'
+import { normalizeLocale } from '../../shared/constants/locales'
 import type { ContentReader } from './content-context'
 import { encodeWebCursor, decodeWebCursor } from './web-pagination'
+
+export interface CommentReadTranslateControl {
+  allowTranslate: boolean
+  glossary: string[]
+}
 
 
 interface CommentRow {
@@ -25,12 +32,59 @@ function mergedFeedbackId(metadata: unknown): string | undefined {
   return typeof metadata.merged_post_id === 'string' ? metadata.merged_post_id : undefined
 }
 
-export async function listCommentThreads(context: ContentReader, postId: string, input: { parentId?: string; cursor?: string; limit: number; sort: string; withChildren: boolean; childrenLimit: number }, viewerId?: string) {
-  const { db } = context
-  const { parentId, cursor, limit, sort, withChildren, childrenLimit } = input
+export async function listCommentThreads(
+  context: ContentReader,
+  postId: string,
+  input: {
+    parentId?: string
+    cursor?: string
+    limit: number
+    sort: string
+    withChildren: boolean
+    childrenLimit: number
+    locale?: string
+    ids?: string[]
+    translate?: CommentReadTranslateControl
+  },
+  viewerId?: string,
+) {
+  const { db, orgId } = context
+  const { parentId, cursor, limit, sort, withChildren, childrenLimit, locale, ids, translate } = input
+  const targetLocale = normalizeLocale(locale)
   await feedbackRecord(context, postId)
 
   const adminIds = await resolveAdminAuthorIds(context)
+
+  if (ids?.length) {
+    const rows = await db
+      .select({
+        id: comment.id,
+        parentId: comment.parentId,
+        replyToId: comment.replyToId,
+        likeCount: comment.likeCount,
+        authorId: comment.authorId,
+        authorName: user.name,
+        authorImage: user.image,
+        authorIsAnonymous: user.isAnonymous,
+        content: comment.content,
+        type: comment.type,
+        editedAt: comment.editedAt,
+        createdAt: comment.createdAt,
+      })
+      .from(comment)
+      .leftJoin(user, eq(comment.authorId, user.id))
+      .where(and(
+        eq(comment.postId, postId),
+        inArray(comment.id, ids),
+      ))
+    const formatted = await attachLikeStatus(db, rows, viewerId, adminIds)
+    const commentTargets = formatted.filter(c => c.type !== 'mergedPost')
+    await attachCommentTranslations(db, orgId, commentTargets, targetLocale, translate)
+    return {
+      data: formatted,
+      pagination: { nextCursor: null },
+    }
+  }
 
   // Loading child comments for a specific parent
   if (parentId) {
@@ -68,7 +122,7 @@ export async function listCommentThreads(context: ContentReader, postId: string,
 
     const hasMore = rows.length > limit
     const items = hasMore ? rows.slice(0, limit) : rows
-    const data = await attachLikeStatus(db, items, viewerId, adminIds)
+    const data = await attachCommentTranslations(db, orgId, await attachLikeStatus(db, items, viewerId, adminIds), targetLocale, translate)
 
     const lastItem = items[items.length - 1]
     return {
@@ -352,6 +406,15 @@ export async function listCommentThreads(context: ContentReader, postId: string,
     return result
   })
 
+  if (targetLocale) {
+    const allTargets: ThreadComment[] = []
+    for (const c of data) {
+      if (c.type !== 'mergedPost') allTargets.push(c)
+      for (const child of c.children ?? []) allTargets.push(child)
+    }
+    await attachCommentTranslations(db, orgId, allTargets, targetLocale, translate)
+  }
+
   const lastItem = topItems[topItems.length - 1]
   let nextCursor: string | null = null
   if (hasMore && lastItem) {
@@ -412,4 +475,41 @@ async function attachLikeStatus(db: ContentReader['db'], items: CommentRow[], us
     ...formatComment(r, adminIds),
     hasLiked: likedSet.has(r.id),
   }))
+}
+
+async function attachCommentTranslations<T extends { id: string; content: string; translation?: { locale: string; sourceLocale: string | null; content?: string } | null }>(
+  db: ContentReader['db'],
+  orgId: string,
+  items: T[],
+  targetLocale: ReturnType<typeof normalizeLocale>,
+  translate?: CommentReadTranslateControl,
+): Promise<T[]> {
+  if (!targetLocale || !items.length) return items
+  const hashes = new Map(items.map(i => [i.id, computeTranslationHash({ content: i.content })]))
+  const cached = translate?.allowTranslate
+    ? await translateWithCache({
+        db,
+        orgId,
+        entityType: 'comment',
+        targetLocale,
+        glossary: translate.glossary,
+        context: 'Product feedback comment',
+        items: items.map(i => ({
+          id: i.id,
+          sourceHash: hashes.get(i.id)!,
+          fields: { content: i.content },
+        })),
+      }).catch(() => new Map())
+    : await readCachedTranslations(db, 'comment', items.map(i => i.id), targetLocale, hashes).catch(() => new Map())
+  for (const item of items) {
+    const hit = cached.get(item.id)
+    if (hit) {
+      item.translation = {
+        locale: targetLocale,
+        sourceLocale: hit.sourceLocale,
+        content: hit.payload.content,
+      }
+    }
+  }
+  return items
 }

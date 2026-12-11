@@ -2,11 +2,12 @@
 
 usePageOg({ kind: 'changelogList' })
 
+const { locale } = useI18n()
 const pageSize = 10
 
 // SSR-compatible initial fetch
 const { data, status } = await useFetch<CursorPaginatedList<ChangelogListItem>>('/api/changelogs', {
-  query: { pageSize },
+  query: computed(() => ({ pageSize, locale: locale.value })),
 })
 
 // Mutable list for "Load More" appending
@@ -18,13 +19,18 @@ const loadingMore = ref(false)
 const allItems = computed(() => [...items.value, ...extraItems.value])
 const nextCursor = computed(() => extraCursor.value ?? data.value?.pagination?.nextCursor ?? null)
 
+watch(locale, () => {
+  extraItems.value = []
+  extraCursor.value = null
+})
+
 async function loadMore() {
   if (!nextCursor.value || loadingMore.value) return
   loadingMore.value = true
 
   try {
     const result = await useApiFetch<CursorPaginatedList<ChangelogListItem>>('/api/changelogs', {
-      query: { pageSize, cursor: nextCursor.value },
+      query: { pageSize, cursor: nextCursor.value, locale: locale.value },
     })
     extraItems.value.push(...result.data)
     extraCursor.value = result.pagination.nextCursor

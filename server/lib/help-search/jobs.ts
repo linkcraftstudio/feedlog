@@ -35,7 +35,7 @@ export async function ensureHelpIndex(db: JobDatabase, articleId: string) {
 // Keep successful snapshots intact, but revoke pending/running worker generations.
 // Publication filters make retained vectors unavailable immediately.
 export async function pauseHelpIndex(db: JobDatabase, articleId: string) {
-  await db.execute(sql`UPDATE scheduled_task SET id=${uuidv7()},status='done',result='paused',
+  await db.execute(sql`UPDATE scheduled_task SET id=gen_random_uuid(),status='done',result='paused',
     updated_at=clock_timestamp() WHERE kind='help_index' AND ref_id=${articleId}
     AND item_id IS NULL AND status IN ('pending','processing')`)
 }

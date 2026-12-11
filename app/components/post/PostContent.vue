@@ -7,7 +7,7 @@ defineProps<{
 
 <template>
   <div class="post-content">
-    <ThemedMdPreview :model-value="content" language="en-US" />
+    <ThemedMdPreview :model-value="content" />
   </div>
 </template>
 

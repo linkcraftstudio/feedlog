@@ -11,9 +11,10 @@ export function helpIndexBadgeEnabled() {
 export function helpIndexStatus() {
   return helpIndexBadgeEnabled()
     ? sql<HelpIndexStatus | null>`CASE WHEN help_article.status='published' THEN COALESCE((SELECT CASE
-        WHEN t.status='done' AND t.result='indexed' THEN 'ready'
-        WHEN t.status='done' THEN 'failed'
-        ELSE 'indexing' END FROM scheduled_task t
+        WHEN bool_or(t.status IN ('pending', 'processing')) THEN 'indexing'
+        WHEN bool_or(t.status='done' AND t.result IS DISTINCT FROM 'indexed') THEN 'failed'
+        WHEN bool_or(t.status='done' AND t.result='indexed') THEN 'ready'
+        ELSE NULL END FROM scheduled_task t
         WHERE t.kind='help_index' AND t.ref_id=help_article.id AND t.item_id IS NULL), 'not_indexed') ELSE NULL END`
     : sql<null>`NULL`
 }
@@ -25,6 +26,7 @@ export function helpIndexError() {
   return helpVectorsEnabled()
     ? sql<string | null>`(SELECT t.result FROM scheduled_task t
         WHERE t.kind='help_index' AND t.ref_id=help_article.id AND t.item_id IS NULL
-          AND help_article.status='published' AND t.status='done' AND t.result IS DISTINCT FROM 'indexed')`
+          AND help_article.status='published' AND t.status='done' AND t.result IS DISTINCT FROM 'indexed'
+        ORDER BY t.updated_at DESC LIMIT 1)`
     : sql<null>`NULL`
 }

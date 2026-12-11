@@ -32,15 +32,32 @@ const boardStore = useBoardStore()
 await callOnce(() => boardStore.fetchBoards())
 
 const roadmapStatuses = ROADMAP_STATUSES
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const feedbackTranslations = useFeedbackTranslations()
 
 // Fetch roadmap data (deep: true to track nested mutations)
 const { data: roadmapData, refresh } = await useFetch('/api/roadmap', {
   deep: true,
   query: computed(() => ({
     boardId: props.boardId || undefined,
+    locale: locale.value,
   })),
 })
+
+function hydrateRoadmapTranslations(fetchRemote = false) {
+  const items = roadmapStatuses.flatMap(status => roadmapData.value?.[status]?.data ?? [])
+  if (items.length) {
+    feedbackTranslations.seedFromSsr('post', items)
+    if (fetchRemote && import.meta.client && feedbackTranslations.isDashboard.value) {
+      void feedbackTranslations.requestBatch('post', items.map(p => p.id))
+    }
+  }
+  if (fetchRemote && import.meta.client && boardStore.boards.length) {
+    void feedbackTranslations.requestBoards(boardStore.boards)
+  }
+}
+
+hydrateRoadmapTranslations(false)
 
 // Build columns from API data
 const columns = computed(() =>
@@ -271,7 +288,13 @@ watch(
   () => { nextTick(() => setupDragAndDrop()) },
 )
 
+watch(
+  [() => columns.value.flatMap(c => c.items.map(i => i.id)).join(','), () => boardStore.boards.length, locale],
+  () => { hydrateRoadmapTranslations(true) },
+)
+
 onMounted(() => {
+  hydrateRoadmapTranslations(true)
   nextTick(() => setupDragAndDrop())
 })
 
@@ -353,6 +376,7 @@ async function loadMore(status: RoadmapStatus) {
         cursor: col.nextCursor,
         pageSize: 10,
         boardId: props.boardId || undefined,
+        locale: locale.value,
       },
     })
 
@@ -361,6 +385,12 @@ async function loadMore(status: RoadmapStatus) {
       const newItems = moreData.data.filter(p => !existingIds.has(p.id))
       col.data.push(...newItems)
       col.nextCursor = moreData.pagination.nextCursor
+      if (newItems.length) {
+        feedbackTranslations.seedFromSsr('post', newItems)
+        if (import.meta.client && feedbackTranslations.isDashboard.value) {
+          void feedbackTranslations.requestBatch('post', newItems.map(p => p.id))
+        }
+      }
     }
   } finally {
     loadingMore.value = null
@@ -498,6 +528,7 @@ function removeItem(postId: string) {
             <RoadmapCard
               v-if="entry.type === 'ghost'"
               :post="entry.post"
+              translate
               class="opacity-40 border-2 border-dashed border-primary/40 !shadow-none"
             />
 
@@ -505,6 +536,7 @@ function removeItem(postId: string) {
             <div v-else-if="entry.type === 'pending'" class="relative select-none">
               <RoadmapCard
                 :post="entry.post"
+                translate
                 class="opacity-50 !shadow-none animate-pulse"
               />
               <div class="absolute inset-0 flex items-center justify-center">
@@ -517,6 +549,7 @@ function removeItem(postId: string) {
               v-else
               :ref="(el: any) => editable && setCardRef(entry.post.id, el)"
               :post="entry.post"
+              translate
               :class="{
                 'opacity-40 scale-95': draggingPostId === entry.post.id || pendingDrop?.postId === entry.post.id,
                 'cursor-grab active:cursor-grabbing select-none': editable && !pendingDrop,

@@ -45,16 +45,18 @@ const chromeBorderClass = computed(() => props.dark ? 'border-zinc-700' : 'borde
 const chromeBarClass = computed(() => props.dark ? 'bg-zinc-800 border-zinc-700' : 'bg-zinc-100 border-zinc-300')
 const chromePillClass = computed(() => props.dark ? 'bg-zinc-900 border-zinc-700 text-zinc-400' : 'bg-white border-zinc-300 text-zinc-500')
 
-const boards = [
-  { name: 'All Feedback', count: 128, active: true, icon: 'lucide:layout-grid' },
-  { name: 'Feature Requests', count: 86, active: false, icon: 'lucide:folder' },
-  { name: 'Bug Reports', count: 31, active: false, icon: 'lucide:folder' },
-  { name: 'Integrations', count: 11, active: false, icon: 'lucide:folder' },
-]
-const posts = [
-  { title: 'Dark mode for the dashboard', excerpt: 'Please add a dark theme - staring at the bright dashboard at night is rough.', votes: 128, voted: true, comments: 12, status: 'Planned', board: 'Feature Requests', author: 'AM', time: 'about 22 hours ago' },
-  { title: 'Slack notifications on new posts', excerpt: 'We want a Slack alert whenever someone submits feedback so the team can react fast.', votes: 94, voted: false, comments: 7, status: 'Under review', board: 'Integrations', author: 'DI', time: '2 days ago' },
-]
+const { t } = useI18n()
+
+const boards = computed(() => [
+  { key: 'all', name: t('board.allFeedback'), count: 128, active: true, icon: 'lucide:layout-grid' },
+  { key: 'features', name: t('settings.branding.preview.featureRequests'), count: 86, active: false, icon: 'lucide:folder' },
+  { key: 'bugs', name: t('settings.branding.preview.bugReports'), count: 31, active: false, icon: 'lucide:folder' },
+  { key: 'integrations', name: t('settings.branding.preview.integrations'), count: 11, active: false, icon: 'lucide:folder' },
+])
+const posts = computed(() => [
+  { key: 'post1', title: t('settings.branding.preview.post1Title'), excerpt: t('settings.branding.preview.post1Excerpt'), votes: 128, voted: true, comments: 12, status: t('status.planned'), board: t('settings.branding.preview.featureRequests'), author: 'AM', time: t('settings.branding.preview.post1Time') },
+  { key: 'post2', title: t('settings.branding.preview.post2Title'), excerpt: t('settings.branding.preview.post2Excerpt'), votes: 94, voted: false, comments: 7, status: t('settings.branding.preview.statusUnderReview'), board: t('settings.branding.preview.integrations'), author: 'DI', time: t('settings.branding.preview.post2Time') },
+])
 </script>
 
 <template>
@@ -99,24 +101,24 @@ const posts = [
                   <span class="font-heading text-xl font-bold tracking-tight">{{ orgName }}</span>
                 </div>
                 <nav class="flex items-center gap-6 text-sm font-bold">
-                  <span class="flex items-center gap-2 text-primary"><Icon name="lucide:message-square" size="18" />Feedback</span>
-                  <span class="flex items-center gap-2 text-muted-foreground"><Icon name="lucide:map" size="18" />Roadmap</span>
-                  <span class="flex items-center gap-2 text-muted-foreground"><Icon name="lucide:newspaper" size="18" />Changelog</span>
+                  <span class="flex items-center gap-2 text-primary"><Icon name="lucide:message-square" size="18" />{{ $t('nav.feedback') }}</span>
+                  <span class="flex items-center gap-2 text-muted-foreground"><Icon name="lucide:map" size="18" />{{ $t('nav.roadmap') }}</span>
+                  <span class="flex items-center gap-2 text-muted-foreground"><Icon name="lucide:newspaper" size="18" />{{ $t('nav.changelog') }}</span>
                 </nav>
               </div>
               <button class="flex items-center gap-2 font-heading font-semibold text-sm px-4 py-2 rounded-lg bg-primary text-primary-foreground">
-                <Icon name="lucide:log-in" size="16" />Sign in
+                <Icon name="lucide:log-in" size="16" />{{ $t('common.signIn') }}
               </button>
             </div>
           </header>
 
           <div class="flex gap-8 px-8 py-8">
             <aside class="w-[260px] shrink-0">
-              <div class="font-heading text-lg font-bold mb-4">Boards</div>
+              <div class="font-heading text-lg font-bold mb-4">{{ $t('board.boards') }}</div>
               <nav class="flex flex-col gap-2">
                 <div
                   v-for="b in boards"
-                  :key="b.name"
+                  :key="b.key"
                   class="flex items-center justify-between px-4 py-3 rounded-lg font-medium"
                   :class="b.active ? 'bg-secondary text-primary' : 'text-muted-foreground'"
                 >
@@ -127,34 +129,34 @@ const posts = [
               <div class="mt-8">
                 <span class="inline-flex items-center gap-1.5 px-4 text-[11px] text-muted-foreground">
                   <Icon name="lucide:zap" size="12" class="opacity-70" />
-                  Powered by <span class="font-medium">FeedLog</span>
+                  {{ $t('board.poweredBy') }}<span class="font-medium">FeedLog</span>
                 </span>
               </div>
             </aside>
 
             <section class="flex-1 flex flex-col gap-6 min-w-0">
               <div class="rounded-xl border border-primary/20 bg-primary/5 px-6 py-5">
-                <h2 class="font-heading text-xl font-bold">{{ welcomeTitle || `Submit feedback for ${orgName}` }}</h2>
+                <h2 class="font-heading text-xl font-bold">{{ welcomeTitle || $t('settings.branding.preview.welcomeTitle', { name: orgName }) }}</h2>
                 <p class="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-                  {{ welcomeDescription || 'Any bug reports and feature requests are welcome - tell us what would make this product better.' }}
+                  {{ welcomeDescription || $t('settings.branding.preview.welcomeDescription') }}
                 </p>
               </div>
 
               <div class="flex items-center justify-between">
-                <h3 class="text-xs font-bold uppercase tracking-wider text-muted-foreground">Recent Requests</h3>
+                <h3 class="text-xs font-bold uppercase tracking-wider text-muted-foreground">{{ $t('board.recentRequests') }}</h3>
                 <div class="flex items-center gap-3">
                   <div class="flex bg-border/50 p-1 rounded-lg">
-                    <span class="px-4 py-1.5 rounded-[12px] text-sm font-medium text-muted-foreground">Top</span>
-                    <span class="px-4 py-1.5 rounded-[12px] text-sm font-medium bg-card text-foreground shadow-sm">Recent</span>
+                    <span class="px-4 py-1.5 rounded-[12px] text-sm font-medium text-muted-foreground">{{ $t('board.sortTop') }}</span>
+                    <span class="px-4 py-1.5 rounded-[12px] text-sm font-medium bg-card text-foreground shadow-sm">{{ $t('board.sortRecent') }}</span>
                   </div>
                   <button class="h-10 px-4 rounded-lg bg-primary text-primary-foreground text-[15px] font-heading font-semibold inline-flex items-center gap-1.5">
-                    <Icon name="lucide:plus" size="18" />New Request
+                    <Icon name="lucide:plus" size="18" />{{ $t('board.newRequest') }}
                   </button>
                 </div>
               </div>
 
               <div class="flex flex-col gap-4">
-                <div v-for="p in posts" :key="p.title" class="flex items-stretch gap-4 bg-card border border-border rounded-lg p-4">
+                <div v-for="p in posts" :key="p.key" class="flex items-stretch gap-4 bg-card border border-border rounded-lg p-4">
                   <div class="w-[56px] h-[64px] shrink-0 rounded-md flex flex-col items-center justify-center gap-1 border" :class="p.voted ? 'bg-primary text-primary-foreground border-primary' : 'bg-background text-foreground border-border'">
                     <Icon name="lucide:chevron-up" size="24" />
                     <span class="font-heading font-bold text-[15px] leading-none">{{ p.votes }}</span>
@@ -167,7 +169,7 @@ const posts = [
                     <h3 class="font-heading text-lg font-bold leading-tight truncate">{{ p.title }}</h3>
                     <p class="text-sm text-muted-foreground line-clamp-2 mt-1">{{ p.excerpt }}</p>
                     <div class="flex items-center gap-4 mt-3 text-xs text-muted-foreground font-medium">
-                      <div class="flex items-center gap-1.5"><Icon name="lucide:message-square" size="14" /><span>{{ p.comments }} comments</span></div>
+                      <div class="flex items-center gap-1.5"><Icon name="lucide:message-square" size="14" /><span>{{ $t('board.comments', { n: p.comments }) }}</span></div>
                       <div class="flex items-center gap-2">
                         <div class="w-5 h-5 rounded-full bg-foreground/10 flex items-center justify-center text-foreground font-bold text-[9px]">{{ p.author }}</div>
                         <div class="flex items-center gap-1.5"><Icon name="lucide:clock" size="14" /><span>{{ p.time }}</span></div>

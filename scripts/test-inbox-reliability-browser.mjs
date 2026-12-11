@@ -66,6 +66,72 @@ try {
   console.log('PASS unavailable AI saves the message, silently transfers to human support and produces no AI reply')
   assert.equal((await context.request.get(`${base}/api/admin/inbox/conversations/${conversationId}`)).status(), 200)
   assert.equal((await context.request.get(`${base}/api/admin/posts?sourceConversationId=${conversationId}`)).status(), 200)
+  await page.goto(`${base}/dashboard/inbox?status=all&conversationId=${conversationId}`)
+  const composer = page.locator('[data-inbox-composer]')
+  const replyInput = composer.locator('textarea:visible')
+  await replyInput.waitFor()
+  const { inbox } = JSON.parse(await readFile(new URL('../i18n/locales/en.json', import.meta.url), 'utf8'))
+  assert.equal(await replyInput.getAttribute('placeholder'), inbox.sendingAssignsToYou)
+  assert.ok(!(await composer.innerText()).includes(inbox.sendingAssignsToYou))
+  await composer.locator('[data-inbox-tab-note]').click()
+  assert.equal(await composer.locator('textarea:visible').getAttribute('placeholder'), inbox.notePlaceholder)
+  await composer.locator('[data-inbox-tab-reply]').click()
+  const target = composer.getByTestId('inbox-translate-target')
+  assert.equal((await target.innerText()).trim(), '')
+  await target.click()
+  await page.getByTestId('inbox-translate-option-ja').click()
+  await page.reload()
+  await target.waitFor()
+  assert.equal((await target.innerText()).trim(), 'JA')
+  const translationRequests = []
+  await page.route('**/api/translations', async route => {
+    translationRequests.push(route.request().postDataJSON())
+    // The detail poll replaces the conversation object while this draft is being translated.
+    if (translationRequests.length === 1) await page.waitForResponse(response =>
+      response.url().includes(`/conversations/${conversationId}?`)
+      && new URL(response.url()).searchParams.has('afterSeq') && response.ok(),
+    )
+    const { fields } = route.request().postDataJSON()
+    if (fields.text === '確認します。') {
+      return route.fulfill({ json: { detectedSourceLocale: 'ja', fields: { text: 'I will check.' } } })
+    }
+    const text = fields.text === 'I will check.' ? '確認します。' : 'ご返信ありがとうございます。'
+    return route.fulfill({ json: { detectedSourceLocale: 'en', fields: { text } } })
+  })
+  await replyInput.fill('I will check.')
+  await composer.getByTestId('inbox-tool-translate').click()
+  await composer.getByTestId('inbox-view-result').waitFor()
+  assert.equal(await replyInput.inputValue(), '確認します。')
+  assert.deepEqual(translationRequests.map(r => r.targetLocale), ['ja'])
+  assert.equal(await page.getByTestId('inbox-translate-search').count(), 0)
+  await replyInput.fill('')
+  assert.ok(await composer.getByTestId('inbox-tool-translate').isDisabled())
+  await target.click()
+  await page.getByTestId('inbox-translate-option-ja').click()
+  assert.equal(translationRequests.length, 1)
+  await replyInput.fill('Thank you for your reply.')
+  await composer.getByTestId('inbox-tool-translate').click()
+  await composer.getByTestId('inbox-view-result').waitFor()
+  assert.equal(translationRequests[1].fields.text, 'Thank you for your reply.')
+  assert.equal(await replyInput.inputValue(), 'ご返信ありがとうございます。')
+  const replyBounds = await composer.boundingBox()
+  await composer.locator('[data-inbox-tab-note]').click()
+  assert.deepEqual(await composer.boundingBox(), replyBounds)
+  assert.equal(await composer.locator('form:not([inert])').count(), 1)
+  await replyInput.fill('Team draft')
+  await composer.locator('[data-inbox-tab-reply]').click()
+  assert.equal(await replyInput.inputValue(), 'ご返信ありがとうございます。')
+  await replyInput.fill('')
+  await target.click()
+  await page.getByTestId('inbox-translate-option-en').click()
+  await replyInput.fill('確認します。')
+  await composer.getByTestId('inbox-tool-translate').click()
+  await composer.getByTestId('inbox-view-result').waitFor()
+  assert.equal(await replyInput.inputValue(), 'I will check.')
+  assert.equal(translationRequests.at(-1).targetLocale, 'en')
+  assert.ok(translationRequests.every(request => !('sourceLocale' in request)))
+  await page.unroute('**/api/translations')
+  console.log('PASS reply translation remembers the selected language and runs directly after reload')
   const staffReply = await context.request.post(`${base}/api/admin/inbox/conversations/${conversationId}/replies`, {
     data: { requestId: crypto.randomUUID(), expectedLastSeq: history.conversation.lastSeq,
       content: { parts: [{ type: 'text', text: 'Local contributor reply' }] }, notifyByEmail: false },
@@ -73,6 +139,27 @@ try {
   assert.equal(staffReply.status(), 201)
   console.log('PASS contributor can open Inbox details, read linked feedback and reply')
 
+  const notices = async locale => JSON.parse(
+    await readFile(new URL(`../i18n/locales/${locale}.json`, import.meta.url), 'utf8'),
+  ).widget.conversationNotices
+  const original = (await notices('en')).handoff
+  const localized = (await notices('zh')).handoff
+  const { rows: [conversation] } = await pool.query(
+    'UPDATE conversation SET last_seq = last_seq + 1 WHERE id = $1 RETURNING last_seq', [conversationId],
+  )
+  await pool.query(
+    'INSERT INTO conversation_item(id, conversation_id, seq, author_type, content) VALUES ($1, $2, $3, $4, $5)',
+    [crypto.randomUUID(), conversationId, conversation.last_seq, 'system', { parts: [{
+      type: 'system_event', kind: 'handoff', reason: 'user_requested',
+      fromStatus: 'ai_handling', toStatus: 'open', customerNotice: original,
+    }] }],
+  )
+  await page.goto(`${base}/zh/dashboard/inbox?status=all&conversationId=${conversationId}`)
+  const confirmation = page.locator('[data-handoff-message]')
+  await confirmation.waitFor()
+  assert.equal(await confirmation.innerText(), localized)
+  assert.equal(await page.getByTestId('inbox-toggle-originals').count(), 0)
+  console.log('PASS the localized handoff template does not create a thread translation toggle')
 
   const imageResults = await page.evaluate(async () => {
     const { prepareChatImage } = await import('/_nuxt/utils/chat-image.ts')

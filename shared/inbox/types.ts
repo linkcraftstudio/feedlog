@@ -1,4 +1,4 @@
-import type { Item } from '../agent/content'
+import type { Content, Item } from '../agent/content'
 import type { InboxStatus } from './state'
 
 export type InboxQueue = 'mine' | 'mentions' | 'unassigned' | 'all'
@@ -26,6 +26,9 @@ export interface InboxConversation {
   staffActivityAt: string
   waitingSince: string | null
   lastSeq: number
+  customerLocale?: string | null
+  latestItemId?: string | null
+  translatedPreview?: string | null
   assignee: InboxAssignee | null
   hasUnreadMention?: boolean
 }
@@ -38,8 +41,16 @@ export interface InboxCustomer {
   email?: string | null
 }
 
+export interface InboxItemTranslation {
+  locale: string
+  sourceLocale: string | null
+  translatedParts: Content['parts']
+  updatedAt: string
+}
+
 export interface InboxMessage extends Item {
   author: { id: string; name: string | null; image: string | null; isAnonymous: boolean } | null
+  translation?: InboxItemTranslation | null
 }
 
 export interface InboxDetail {

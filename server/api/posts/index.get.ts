@@ -1,4 +1,5 @@
 import { listPublicFeedback } from '#layers/feedlog/server/services/feedback-web-queries'
+import { parseUuidIdsParam, resolveReadTranslationContext } from '#layers/feedlog/server/utils/read-translation'
 import { parseStatusParam } from '#layers/feedlog/shared/types/post'
 
 export default defineEventHandler(async (event): Promise<CursorPaginatedList<PostListItem>> => {
@@ -13,8 +14,11 @@ export default defineEventHandler(async (event): Promise<CursorPaginatedList<Pos
   const order = (query.order as string) || 'desc'
   const cursor = query.cursor as string | undefined
   const pageSize = Math.min(Number(query.pageSize) || 10, 100)
+  const locale = typeof query.locale === 'string' ? query.locale : undefined
+  const ids = parseUuidIdsParam(query.ids, 20)
 
   const orgId = event.context.orgId!
+  const translate = await resolveReadTranslationContext(event, orgId, locale, { public: true })
 
-  return listPublicFeedback({ db: useDB(), orgId }, { boardId, status: statuses, sort, order, cursor, pageSize }, session?.user.id)
+  return listPublicFeedback({ db: useDB(), orgId }, { boardId, status: statuses, sort, order, cursor, pageSize, locale, ids, translate }, session?.user.id)
 })

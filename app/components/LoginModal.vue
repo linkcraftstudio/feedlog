@@ -612,7 +612,7 @@ const showPassword = ref(false)
           </p>
           <p class="text-center text-sm text-muted-foreground">
             <button class="text-primary hover:underline font-medium" @click="switchTo('sign-in')">
-              ← Back to sign in
+              {{ $t('auth.backToSignIn') }}
             </button>
           </p>
         </div>

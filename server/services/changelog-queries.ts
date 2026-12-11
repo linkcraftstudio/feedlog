@@ -1,10 +1,50 @@
 import { timestampCursorKey } from './query-pagination'
 import { changelogRecord, changelogConditions, changelogSummaryFields } from './changelogs'
 import { eq, and, desc, sql, or, isNotNull, inArray } from 'drizzle-orm'
-import { changelog, user, changelogReaction } from '../db/schemas'
+import { changelog, changelogLocale, organization, user, changelogReaction } from '../db/schemas'
 import type { ContentReader } from './content-context'
 import { encodeWebCursor, decodeWebCursor } from './web-pagination'
 import { createError } from 'h3'
+import { normalizeLocale, type LocaleCode } from '../../shared/constants/locales'
+import { resolveMultilingual, resolvePortalLocale } from '../../shared/utils/multilingual'
+
+function resolvePublishedChangelogFields(
+  base: {
+    title: string | null
+    content: string | null
+  },
+  byLocale: Map<string, {
+    locale: string
+    publishedTitle: string | null
+    publishedContent: string | null
+    status: string
+  }> | undefined,
+  requestedLocale: LocaleCode | null,
+  defaultLocale: LocaleCode,
+) {
+  const candidates = [...new Set([
+    requestedLocale,
+    defaultLocale,
+    ...(byLocale ? [...byLocale.keys()].map(k => normalizeLocale(k)) : []),
+  ].filter((v): v is LocaleCode => Boolean(v)))]
+  for (const code of candidates) {
+    const match = byLocale?.get(code)
+    if (match && match.status === 'published' && match.publishedTitle && match.publishedContent) {
+      return {
+        title: match.publishedTitle,
+        content: match.publishedContent,
+        resolvedLocale: code,
+        fallbackFromLocale: requestedLocale && code !== requestedLocale ? code : null,
+      }
+    }
+  }
+  return {
+    title: base.title ?? '',
+    content: base.content ?? '',
+    resolvedLocale: defaultLocale,
+    fallbackFromLocale: requestedLocale && defaultLocale !== requestedLocale ? defaultLocale : null,
+  }
+}
 
 export async function listManagementChangelogs(context: ContentReader, input: { status?: string; search?: string; page: number; pageSize: number }) {
   const { db, orgId } = context
@@ -53,18 +93,41 @@ export async function listManagementChangelogs(context: ContentReader, input: { 
     .limit(pageSize)
     .offset(offset)
 
+  const [org] = await db.select({ metadata: organization.metadata }).from(organization).where(eq(organization.id, orgId)).limit(1)
+  const supported = resolveMultilingual(org?.metadata).supportedLocales
+  const ids = rows.map(r => r.id)
+  const localeRows = ids.length
+    ? await db.select({
+        changelogId: changelogLocale.changelogId,
+        locale: changelogLocale.locale,
+        title: changelogLocale.title,
+        content: changelogLocale.content,
+        status: changelogLocale.status,
+      }).from(changelogLocale).where(inArray(changelogLocale.changelogId, ids))
+    : []
+
   return {
-    data: rows.map(r => ({
-      id: r.id,
-      slug: r.slug,
-      title: r.title,
-      status: r.status,
-      categories: r.categories,
-      cover: r.cover,
-      publishedAt: r.publishedAt,
-      updatedAt: r.updatedAt,
-      author: { id: r.authorId, name: r.authorName, image: r.authorImage },
-    })),
+    data: rows.map((r) => {
+      const own = localeRows.filter(l => l.changelogId === r.id && supported.includes(l.locale as LocaleCode))
+      const filledCount = own.filter(l => l.title.trim().length > 0 && l.content.trim().length > 0).length
+      return {
+        id: r.id,
+        slug: r.slug,
+        title: r.title,
+        status: r.status,
+        categories: r.categories,
+        cover: r.cover,
+        publishedAt: r.publishedAt,
+        updatedAt: r.updatedAt,
+        author: { id: r.authorId, name: r.authorName, image: r.authorImage },
+        localeSummary: {
+          publishedCount: r.status === 'published' ? own.filter(l => l.status === 'published').length : filledCount,
+          readyToCheckCount: 0,
+          outOfSyncCount: 0,
+          totalSupported: supported.length,
+        },
+      }
+    }),
     pagination: { page, pageSize, total: countResult?.total ?? 0 },
   }
 }
@@ -75,9 +138,13 @@ export async function getManagementChangelog(context: ContentReader, id: string)
   return { id, slug, status, title, content, categories, cover, publishedAt, createdAt, updatedAt }
 }
 
-export async function listPublicChangelogs(context: ContentReader, input: { cursor?: string; pageSize: number }, viewerId?: string) {
+export async function listPublicChangelogs(context: ContentReader, input: { cursor?: string; pageSize: number; locale?: string }, viewerId?: string) {
   const { db, orgId } = context
-  const { cursor, pageSize } = input
+  const { cursor, pageSize, locale } = input
+  const [org] = await db.select({ metadata: organization.metadata }).from(organization).where(eq(organization.id, orgId)).limit(1)
+  const multilingual = resolveMultilingual(org?.metadata)
+  const requestedLocale = resolvePortalLocale(multilingual, locale)
+
   const conditions = [eq(changelog.orgId, orgId), isNotNull(changelog.publishedAt)]
 
   if (cursor) {
@@ -110,28 +177,41 @@ export async function listPublicChangelogs(context: ContentReader, input: { curs
   const hasMore = rows.length > pageSize
   const items = hasMore ? rows.slice(0, pageSize) : rows
 
-  // Batch query reaction counts
   const changelogIds = items.map(r => r.id)
   const reactionCountsMap: Record<string, Record<string, number>> = {}
   const userReactionsMap: Record<string, string[]> = {}
+  const localeMap = new Map<string, Map<string, { locale: string; publishedTitle: string | null; publishedContent: string | null; status: string }>>()
 
   if (changelogIds.length > 0) {
-    const reactionRows = await db
-      .select({
+    const [reactionRows, localeRows] = await Promise.all([
+      db.select({
         changelogId: changelogReaction.changelogId,
         emoji: changelogReaction.emoji,
         count: sql<number>`cast(count(*) as int)`,
-      })
-      .from(changelogReaction)
-      .where(inArray(changelogReaction.changelogId, changelogIds))
-      .groupBy(changelogReaction.changelogId, changelogReaction.emoji)
+      }).from(changelogReaction).where(inArray(changelogReaction.changelogId, changelogIds)).groupBy(changelogReaction.changelogId, changelogReaction.emoji),
+      db.select({
+        changelogId: changelogLocale.changelogId,
+        locale: changelogLocale.locale,
+        publishedTitle: changelogLocale.publishedTitle,
+        publishedContent: changelogLocale.publishedContent,
+        status: changelogLocale.status,
+      }).from(changelogLocale).where(and(inArray(changelogLocale.changelogId, changelogIds), eq(changelogLocale.status, 'published'))),
+    ])
 
     for (const r of reactionRows) {
       if (!reactionCountsMap[r.changelogId]) reactionCountsMap[r.changelogId] = {}
       reactionCountsMap[r.changelogId]![r.emoji] = r.count
     }
 
-    // User's own reactions
+    for (const lr of localeRows) {
+      let byLoc = localeMap.get(lr.changelogId)
+      if (!byLoc) {
+        byLoc = new Map()
+        localeMap.set(lr.changelogId, byLoc)
+      }
+      byLoc.set(lr.locale, lr)
+    }
+
     if (viewerId) {
       const userReactions = await db
         .select({
@@ -151,17 +231,22 @@ export async function listPublicChangelogs(context: ContentReader, input: { curs
     }
   }
 
-  const data: ChangelogListItem[] = items.map(r => ({
-    id: r.id,
-    slug: r.slug,
-    title: r.title ?? '',
-    content: r.content ?? '',
-    categories: (r.categories as string[]) ?? [],
-    cover: r.cover ?? null,
-    publishedAt: r.publishedAt!.toISOString(),
-    reactionCounts: reactionCountsMap[r.id] ?? {},
-    userReactions: userReactionsMap[r.id] ?? [],
-  }))
+  const data: ChangelogListItem[] = items.map((r) => {
+    const resolved = resolvePublishedChangelogFields(r, localeMap.get(r.id), requestedLocale, multilingual.defaultLocale)
+    return {
+      id: r.id,
+      slug: r.slug,
+      title: resolved.title,
+      content: resolved.content,
+      resolvedLocale: resolved.resolvedLocale,
+      fallbackFromLocale: resolved.fallbackFromLocale,
+      categories: (r.categories as string[]) ?? [],
+      cover: r.cover ?? null,
+      publishedAt: r.publishedAt!.toISOString(),
+      reactionCounts: reactionCountsMap[r.id] ?? {},
+      userReactions: userReactionsMap[r.id] ?? [],
+    }
+  })
 
   const lastItem = data[data.length - 1]
   const nextCursor = hasMore && lastItem
@@ -171,8 +256,12 @@ export async function listPublicChangelogs(context: ContentReader, input: { curs
   return { data, pagination: { nextCursor } }
 }
 
-export async function getPublicChangelog(context: ContentReader, slug: string, viewerId?: string) {
+export async function getPublicChangelog(context: ContentReader, slug: string, viewerId?: string, locale?: string) {
   const { db, orgId } = context
+  const [org] = await db.select({ metadata: organization.metadata }).from(organization).where(eq(organization.id, orgId)).limit(1)
+  const multilingual = resolveMultilingual(org?.metadata)
+  const requestedLocale = resolvePortalLocale(multilingual, locale)
+
   const [entry] = await db
     .select({
       id: changelog.id,
@@ -192,22 +281,27 @@ export async function getPublicChangelog(context: ContentReader, slug: string, v
     throw createError({ statusCode: 404, message: 'Changelog not found' })
   }
 
-  // Reaction counts
-  const reactionRows = await db
-    .select({
+  const [reactionRows, localeRows] = await Promise.all([
+    db.select({
       emoji: changelogReaction.emoji,
       count: sql<number>`cast(count(*) as int)`,
-    })
-    .from(changelogReaction)
-    .where(eq(changelogReaction.changelogId, entry.id))
-    .groupBy(changelogReaction.emoji)
+    }).from(changelogReaction).where(eq(changelogReaction.changelogId, entry.id)).groupBy(changelogReaction.emoji),
+    db.select({
+      locale: changelogLocale.locale,
+      publishedTitle: changelogLocale.publishedTitle,
+      publishedContent: changelogLocale.publishedContent,
+      status: changelogLocale.status,
+    }).from(changelogLocale).where(and(eq(changelogLocale.changelogId, entry.id), eq(changelogLocale.status, 'published'))),
+  ])
+
+  const byLocale = new Map(localeRows.map(l => [l.locale, l]))
+  const resolved = resolvePublishedChangelogFields(entry, byLocale, requestedLocale, multilingual.defaultLocale)
 
   const reactionCounts: Record<string, number> = {}
   for (const r of reactionRows) {
     reactionCounts[r.emoji] = r.count
   }
 
-  // User's own reactions
   let userReactions: string[] = []
   if (viewerId) {
     const rows = await db
@@ -223,8 +317,14 @@ export async function getPublicChangelog(context: ContentReader, slug: string, v
   return {
     id: entry.id,
     slug: entry.slug,
-    title: entry.title ?? '',
-    content: entry.content ?? '',
+    title: resolved.title,
+    content: resolved.content,
+    publishedLocales: multilingual.supportedLocales.filter(code => {
+      const snapshot = byLocale?.get(code)
+      return snapshot?.publishedTitle && snapshot.publishedContent
+    }),
+    resolvedLocale: resolved.resolvedLocale,
+    fallbackFromLocale: resolved.fallbackFromLocale,
     categories: (entry.categories as string[]) ?? [],
     cover: entry.cover ?? null,
     publishedAt: entry.publishedAt!.toISOString(),

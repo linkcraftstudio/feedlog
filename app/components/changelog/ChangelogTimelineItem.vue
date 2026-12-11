@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { resolveAttachmentUrl } from '~/utils/attachment'
+import { formatLocaleDisplayName, normalizeLocale } from '#layers/feedlog/shared/constants/locales'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const localePath = useLocalePath()
 
 const CATEGORY_LABEL = computed<Record<string, string>>(() => ({
@@ -33,6 +34,16 @@ const formatDate = useFormatDate()
 function badgeClass(cat: string) {
   return `inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold border ${CATEGORY_CLASS[cat] ?? 'bg-secondary text-secondary-foreground border-border'}`
 }
+
+const fallbackBanner = computed(() => {
+  const from = normalizeLocale(props.entry.fallbackFromLocale)
+  const req = normalizeLocale(locale.value)
+  if (!from || !req || from === req) return null
+  return t('multilingual.portal.fallbackBanner', {
+    fallback: formatLocaleDisplayName(from, locale.value),
+    requested: formatLocaleDisplayName(req, locale.value),
+  })
+})
 </script>
 
 <template>
@@ -99,6 +110,11 @@ function badgeClass(cat: string) {
                 <span class="group-hover:text-primary transition-colors">{{ entry.title }}</span>
               </h2>
             </NuxtLink>
+
+            <p v-if="fallbackBanner" class="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+              <Icon name="lucide:languages" size="12" class="shrink-0 text-primary/75" />
+              <span>{{ fallbackBanner }}</span>
+            </p>
 
             <!-- Collapsed preview -->
             <div v-if="collapseBodyByDefault && !expanded" class="relative border-t border-border/60 pt-2.5 sm:pt-3">

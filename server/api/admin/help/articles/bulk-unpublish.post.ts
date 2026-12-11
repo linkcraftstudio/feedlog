@@ -1,6 +1,6 @@
 import { pauseHelpIndex } from '#layers/feedlog/server/lib/help-search/jobs'
 import { and, eq, inArray, sql } from 'drizzle-orm'
-import { helpArticle } from '#layers/feedlog/server/db/schemas'
+import { helpArticle, helpArticleLocale } from '#layers/feedlog/server/db/schemas'
 import { bulkHelpArticleSchema } from '#layers/feedlog/shared/schemas/help'
 
 export default defineEventHandler(async (event) => {
@@ -21,7 +21,16 @@ export default defineEventHandler(async (event) => {
       ))
       .returning({ id: helpArticle.id })
 
-    for (const article of changed) await pauseHelpIndex(tx, article.id)
+    for (const article of changed) {
+      await tx.update(helpArticleLocale).set({
+        status: 'archived',
+        publishedTitle: null,
+        publishedDescription: null,
+        publishedContent: null,
+        updatedAt: new Date(),
+      }).where(eq(helpArticleLocale.articleId, article.id))
+      await pauseHelpIndex(tx, article.id)
+    }
     return changed
   })
 

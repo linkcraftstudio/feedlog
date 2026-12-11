@@ -38,7 +38,7 @@ export function splitHelpQuery(q: string): HelpQueryToken[] {
     flush()
   }
 
-  return tokens.filter(token => token.kind === 'cjk' || /[a-z0-9]/i.test(token.text))
+  return tokens.filter(token => token.kind === 'cjk' || /[\p{L}\p{N}]/u.test(token.text))
 }
 
 export function buildHelpTsQuery(tokens: HelpQueryToken[]): SQL | null {
@@ -78,7 +78,7 @@ export function helpHighlightRanges(text: string, tokens: HelpQueryToken[]): [nu
       const root = token.text.replace(LATIN_STEM, '')
       pattern = root.length >= 4 && root.length < token.text.length
         ? new RegExp(`${escapeRegExp(root)}[\\p{L}\\p{N}]*`, 'giu')
-        : new RegExp(escapeRegExp(token.text), 'gi')
+        : new RegExp(escapeRegExp(token.text), 'giu')
     }
     else {
       pattern = new RegExp(escapeRegExp(token.text), 'g')

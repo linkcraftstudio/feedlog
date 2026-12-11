@@ -1,5 +1,23 @@
 <script setup lang="ts">
 import type { InboxConversation, InboxMember } from '#layers/feedlog/shared/inbox/types'
+import {
+  formatLanguageShortBadge,
+  formatLocaleDisplayName,
+  normalizeLanguageCode,
+  normalizeLocale,
+  type LocaleCode,
+} from '#layers/feedlog/shared/constants/locales'
+import type { Component } from 'vue'
+import { useStorage } from '@vueuse/core'
+import { toast } from 'vue-sonner'
+import ComposerToolButton from '#layers/feedlog/app/components/inbox/ComposerToolButton.vue'
+import ComposerTranslateMenu from '#layers/feedlog/app/components/inbox/ComposerTranslateMenu.vue'
+
+export interface ReplyTranslationCache {
+  locale: LocaleCode
+  sourceLocale?: string
+  text: string
+}
 
 const props = defineProps<{
   conversation: InboxConversation
@@ -18,6 +36,9 @@ const props = defineProps<{
   deliveryMode: 'auto' | 'immediate'
   snoozedTimeLabel: string
   takeoverPulse: boolean
+  customerLocale?: string | null
+  workingLocale?: LocaleCode
+  autoTranslateReplies?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -25,7 +46,7 @@ const emit = defineEmits<{
   'update:noteDraft': [value: string]
   'update:mode': [value: 'reply' | 'note']
   'update:deliveryMode': [value: 'auto' | 'immediate']
-  sendReply: []
+  sendReply: [cache?: ReplyTranslationCache]
   sendNote: [mentionUserIds: string[]]
   takeover: []
   takeoverAssignee: []
@@ -33,9 +54,10 @@ const emit = defineEmits<{
   removeImage: [index: number]
   pointTakeover: []
   pulseEnd: []
+  toggleAutoTranslateReplies: [enabled: boolean]
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const replyInput = ref<HTMLTextAreaElement | null>(null)
 const noteInput = ref<HTMLTextAreaElement | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -51,7 +73,6 @@ const replyAvailable = computed(
   () => isAiHandling.value || (statusReplyable.value && (!assignedToOther.value || props.canReassign)),
 )
 const canTypeReply = computed(() => statusReplyable.value && !assignedToOther.value)
-const sendable = computed(() => !!props.replyDraft.trim() || props.images.length > 0)
 
 const activeMode = computed<'reply' | 'note'>({
   get: () => (replyAvailable.value ? props.mode : 'note'),
@@ -63,9 +84,302 @@ const activeMode = computed<'reply' | 'note'>({
 
 const assigneeName = computed(() => props.conversation.assignee?.name || t('widget.messageStaff'))
 
+// ---- Composer tools & draft variants ----
+// A tool rewrites the draft into a "variant" (translation today, AI rewrite later). The editor shows
+// one text at a time; the variant header inside the input card switches Original <-> Result.
+interface DraftVariant {
+  toolId: string
+  icon: string
+  /** Header caption, e.g. "Translated to Japanese" */
+  caption: string
+  /** Result tab label, e.g. "Japanese" */
+  label: string
+  originalText: string
+  originalLocale: LocaleCode | null
+  resultText: string
+  resultLocale: string
+  stale: boolean
+}
+
+/**
+ * Toolbar registry. Each entry renders as a 32px ComposerToolButton; tools with `menu` open a
+ * dropdown whose body is `menu` (must render a DropdownMenuContent). Add new tools (e.g. AI writing)
+ * by appending an entry — the layout never changes.
+ */
+interface ComposerTool {
+  id: string
+  icon: string
+  label: string
+  active?: boolean
+  indicator?: boolean
+  loading?: boolean
+  disabled?: boolean
+  run?: () => void
+  menu?: Component
+  menuProps?: Record<string, unknown>
+}
+
+const selectedReplyLocale = useStorage(
+  () => `feedlog:inbox:reply-language:${props.currentUserId}:${props.conversation.id}`,
+  '', undefined, { initOnMounted: true, writeDefaults: false, flush: 'sync' },
+)
+const effectiveWorkingLocale = computed<LocaleCode>(() => props.workingLocale ?? 'en')
+const normalizedCustomerLocale = computed(() => normalizeLanguageCode(props.customerLocale))
+const isCrossLanguageConversation = computed(() =>
+  Boolean(normalizedCustomerLocale.value && normalizedCustomerLocale.value !== effectiveWorkingLocale.value),
+)
+const targetTranslateLocale = computed(() =>
+  normalizeLanguageCode(selectedReplyLocale.value)
+  ?? (isCrossLanguageConversation.value ? normalizedCustomerLocale.value : null),
+)
+const targetLabel = computed(() => targetTranslateLocale.value
+  ? t('multilingual.inbox.translateTo', { lang: localeDisplay(targetTranslateLocale.value) })
+  : t('multilingual.inbox.chooseTargetLang'))
+const openToolMenu = ref<string | null>(null)
+const pendingTranslation = shallowRef<AbortController | null>(null)
+const translatingDraft = computed(() => pendingTranslation.value !== null)
+const draftVariant = ref<DraftVariant | null>(null)
+const activeView = ref<'original' | 'result'>('original')
+let replacingWholeResult = false
+
+function cancelDraftTranslation() {
+  pendingTranslation.value?.abort()
+  pendingTranslation.value = null
+}
+onBeforeUnmount(cancelDraftTranslation)
+
+const displayedReplyText = computed(() =>
+  draftVariant.value && activeView.value === 'result'
+    ? draftVariant.value.resultText
+    : props.replyDraft,
+)
+const sendable = computed(() => !!displayedReplyText.value.trim() || props.images.length > 0)
+
+watch(() => props.conversation.id, () => {
+  cancelDraftTranslation()
+  draftVariant.value = null
+  activeView.value = 'original'
+  openToolMenu.value = null
+})
+
+watch(targetTranslateLocale, (target, prev) => {
+  if (prev && prev !== target) cancelDraftTranslation()
+  if (draftVariant.value && draftVariant.value.resultLocale !== target) {
+    draftVariant.value = null
+    activeView.value = 'original'
+  }
+}, { flush: 'sync' })
+
+const dismissedNudgeConvIds = ref<Set<string>>(new Set())
+
+function dismissTranslateNudge() {
+  const next = new Set(dismissedNudgeConvIds.value)
+  next.add(props.conversation.id)
+  dismissedNudgeConvIds.value = next
+}
+
+const showTranslateNudge = computed(() =>
+  canTypeReply.value
+  && !draftVariant.value
+  && isCrossLanguageConversation.value
+  && (!targetTranslateLocale.value || targetTranslateLocale.value === normalizedCustomerLocale.value)
+  && !props.autoTranslateReplies
+  && !dismissedNudgeConvIds.value.has(props.conversation.id),
+)
+
+function localeDisplay(code: string | null | undefined) {
+  return formatLocaleDisplayName(code, locale.value)
+}
+
+const nudgeCustomerText = computed(() =>
+  t('multilingual.inbox.nudgeCustomerLang', { lang: localeDisplay(props.customerLocale) }),
+)
+function enableCustomerLanguageTranslation() {
+  if (!normalizedCustomerLocale.value) return
+  selectedReplyLocale.value = normalizedCustomerLocale.value
+  emit('toggleAutoTranslateReplies', true)
+}
+const replyPlaceholder = computed(() => {
+  const assignmentHint = canTypeReply.value && !props.conversation.assignee ? t('inbox.sendingAssignsToYou') : ''
+  if (props.autoTranslateReplies && targetTranslateLocale.value) {
+    const translationHint = t('multilingual.inbox.replyAutoTranslatePlaceholder', { lang: localeDisplay(targetTranslateLocale.value) })
+    return assignmentHint ? `${translationHint}\n${assignmentHint}` : translationHint
+  }
+  return assignmentHint || t('inbox.replyPlaceholder')
+})
+
+async function runTranslateDraft() {
+  const sourceText = props.replyDraft.trim()
+  const target = targetTranslateLocale.value
+  if (!target || !sourceText || translatingDraft.value || !canTypeReply.value) return
+  const conversationId = props.conversation.id
+  const hadReplyFocus = import.meta.client && document.activeElement === replyInput.value
+  const request = new AbortController()
+  openToolMenu.value = null
+  dismissTranslateNudge()
+  pendingTranslation.value = request
+  try {
+    const res = await useApiFetch<{
+      detectedSourceLocale: string | null
+      fields: { text?: string }
+    }>('/api/translations', {
+      method: 'POST',
+      signal: request.signal,
+      body: {
+        fields: { text: sourceText },
+        targetLocale: target,
+        format: 'text',
+        maxLengths: { text: 4000 },
+      },
+    })
+    const translated = (res.fields?.text ?? '').trim()
+    if (!translated || request.signal.aborted || props.conversation.id !== conversationId || props.replyDraft.trim() !== sourceText || targetTranslateLocale.value !== target) return false
+    if (translated === sourceText) {
+      draftVariant.value = null
+      activeView.value = 'original'
+      return true
+    }
+    draftVariant.value = {
+      toolId: 'translate',
+      icon: 'lucide:languages',
+      caption: t('multilingual.inbox.transformedTo', { lang: localeDisplay(target) }),
+      label: localeDisplay(target),
+      originalText: sourceText,
+      originalLocale: normalizeLocale(res.detectedSourceLocale),
+      resultText: translated,
+      resultLocale: target,
+      stale: false,
+    }
+    activeView.value = 'result'
+    if (hadReplyFocus && document.activeElement !== replyInput.value) {
+      focusReply()
+    }
+    return true
+  } catch (e: unknown) {
+    if (!request.signal.aborted) toast.error((e as { data?: { message?: string } })?.data?.message || t('multilingual.inbox.translateDraftFailed'))
+  } finally {
+    if (pendingTranslation.value === request) pendingTranslation.value = null
+  }
+}
+
+watch(
+  () => props.autoTranslateReplies,
+  (enabled, prev) => {
+    if (enabled && !prev && props.replyDraft.trim() && !draftVariant.value) {
+      void runTranslateDraft()
+    }
+  },
+)
+
+function rerunVariant() {
+  const variant = draftVariant.value
+  if (!variant) return
+  if (variant.toolId === 'translate') void runTranslateDraft()
+}
+
+function discardVariant(event?: MouseEvent) {
+  const restoreKeyboardFocus = import.meta.client
+    && event?.currentTarget instanceof HTMLElement
+    && event.currentTarget.contains(document.activeElement)
+  draftVariant.value = null
+  activeView.value = 'original'
+  if (restoreKeyboardFocus) focusReply()
+}
+
+function beforeReplyInput(event: InputEvent) {
+  const input = event.target as HTMLTextAreaElement
+  replacingWholeResult = activeView.value === 'result' && event.inputType.startsWith('insert')
+    && input.selectionStart === 0 && input.selectionEnd === input.value.length
+}
+
+function handleReplyInput(val: string) {
+  cancelDraftTranslation()
+  const newDraft = replacingWholeResult || !val.trim()
+  replacingWholeResult = false
+  if (!newDraft && draftVariant.value && activeView.value === 'result') {
+    draftVariant.value.resultText = val
+    draftVariant.value.originalLocale = null // The edited result no longer has a verified reverse translation.
+    return
+  }
+  emit('update:replyDraft', val)
+  if (newDraft) {
+    draftVariant.value = null
+    activeView.value = 'original'
+  } else if (draftVariant.value) {
+    draftVariant.value.originalText = val
+    draftVariant.value.stale = true
+  }
+}
+
+async function submitReply() {
+  if (!canTypeReply.value || !sendable.value || props.uploading || props.sending || translatingDraft.value) return
+  if (
+    props.autoTranslateReplies
+    && targetTranslateLocale.value
+    && props.replyDraft.trim()
+    && (activeView.value === 'original' || draftVariant.value?.stale)
+  ) {
+    if (!await runTranslateDraft()) return
+  }
+  if (draftVariant.value && activeView.value === 'result' && draftVariant.value.resultText.trim()) {
+    const { originalLocale, originalText, resultLocale, stale } = draftVariant.value
+    const cache: ReplyTranslationCache | undefined = originalLocale && originalLocale !== resultLocale && !stale
+      ? { locale: originalLocale, sourceLocale: resultLocale, text: originalText }
+      : undefined
+    emit('update:replyDraft', draftVariant.value.resultText.trim())
+    draftVariant.value = null
+    activeView.value = 'original'
+    void nextTick(() => emit('sendReply', cache))
+    return
+  }
+  draftVariant.value = null
+  activeView.value = 'original'
+  emit('sendReply', undefined)
+}
+
+const composerTools = computed<ComposerTool[]>(() => [
+  {
+    id: 'attach',
+    icon: 'lucide:image',
+    label: t('widget.attachImage'),
+    disabled: props.sending || props.uploading,
+    run: () => fileInput.value?.click(),
+  },
+  {
+    id: 'translate',
+    icon: 'lucide:languages',
+    label: translatingDraft.value ? t('multilingual.inbox.translating') : t('multilingual.editor.translate'),
+    active: draftVariant.value?.toolId === 'translate',
+    indicator: Boolean(props.autoTranslateReplies && targetTranslateLocale.value),
+    loading: translatingDraft.value,
+    disabled: props.sending,
+    run: () => {
+      if (targetTranslateLocale.value) void runTranslateDraft()
+      else openToolMenu.value = 'translate'
+    },
+    menu: ComposerTranslateMenu,
+    menuProps: {
+      targetLocale: targetTranslateLocale.value,
+      customerLocale: props.customerLocale,
+      autoTranslate: Boolean(props.autoTranslateReplies),
+      onSelectTarget: (code: string) => {
+        selectedReplyLocale.value = code
+        dismissTranslateNudge()
+        if (props.replyDraft.trim()) void runTranslateDraft()
+      },
+      onToggleAuto: (enabled: boolean) => emit('toggleAutoTranslateReplies', enabled),
+    },
+  },
+])
+
 // @mention autocomplete for internal notes
 const query = ref<string | null>(null)
 const activeIndex = ref(0)
+
+watch(activeMode, () => {
+  openToolMenu.value = null
+  query.value = null
+})
 const mentionableMembers = computed(() =>
   props.members.filter((member) => member.id !== props.currentUserId && !!member.name),
 )
@@ -156,7 +470,7 @@ function submitNote() {
 function replyKey(event: KeyboardEvent) {
   if (event.isComposing || event.keyCode === 229) return
   event.preventDefault()
-  if (sendable.value && !props.uploading && canTypeReply.value && !props.sending) emit('sendReply')
+  submitReply()
 }
 
 function pickFiles(event: Event) {
@@ -174,7 +488,7 @@ function pasteImages(event: ClipboardEvent) {
 }
 
 function focusReply() {
-  void nextTick(() => replyInput.value?.focus())
+  void nextTick(() => { if (activeMode.value === 'reply') replyInput.value?.focus() })
 }
 
 function focusTakeoverButton() {
@@ -185,33 +499,36 @@ defineExpose({ focusReply, focusNoteEnd, insertAt, focusTakeoverButton })
 </script>
 
 <template>
-  <div class="shrink-0 border-t border-border bg-card p-3 sm:p-4" data-inbox-composer>
-    <div class="mb-2 flex flex-wrap items-center gap-1.5 text-xs">
-      <button
-        v-if="replyAvailable"
-        type="button"
-        class="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 font-semibold transition-colors"
-        :class="activeMode === 'reply' ? 'bg-secondary text-primary' : 'text-muted-foreground hover:bg-secondary/50'"
-        :aria-pressed="activeMode === 'reply'"
-        data-inbox-tab-reply
-        @click="activeMode = 'reply'"
-      >
-        <Icon name="lucide:reply" size="14" />{{ t('inbox.replyToCustomer') }}
-      </button>
-      <button
-        type="button"
-        class="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 font-semibold transition-colors"
-        :class="
-          activeMode === 'note'
-            ? 'bg-amber-100 text-amber-950 dark:bg-amber-950 dark:text-amber-100'
-            : 'text-muted-foreground hover:bg-secondary/50'
-        "
-        :aria-pressed="activeMode === 'note'"
-        data-inbox-tab-note
-        @click="activeMode = 'note'"
-      >
-        <Icon name="lucide:lock-keyhole" size="13" />{{ t('inbox.internalNote') }}
-      </button>
+  <div class="grid min-w-0 shrink-0 border-t border-border bg-card p-3 sm:p-4" data-inbox-composer>
+    <!-- The tabs stay above both panels, which size the same grid row. -->
+    <div class="col-start-1 row-start-1 mb-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs">
+      <div class="flex shrink-0 items-center gap-1.5">
+        <button
+          v-if="replyAvailable"
+          type="button"
+          class="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 font-semibold transition-colors"
+          :class="activeMode === 'reply' ? 'bg-secondary text-primary' : 'text-muted-foreground hover:bg-secondary/50'"
+          :aria-pressed="activeMode === 'reply'"
+          data-inbox-tab-reply
+          @click="activeMode = 'reply'"
+        >
+          <Icon name="lucide:reply" size="14" />{{ t('inbox.replyToCustomer') }}
+        </button>
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 font-semibold transition-colors"
+          :class="
+            activeMode === 'note'
+              ? 'bg-amber-100 text-amber-950 dark:bg-amber-950 dark:text-amber-100'
+              : 'text-muted-foreground hover:bg-secondary/50'
+          "
+          :aria-pressed="activeMode === 'note'"
+          data-inbox-tab-note
+          @click="activeMode = 'note'"
+        >
+          <Icon name="lucide:lock-keyhole" size="13" />{{ t('inbox.internalNote') }}
+        </button>
+      </div>
       <span
         v-if="assignedToOther && !canReassign"
         class="ml-auto inline-flex items-center gap-1 text-[11px] text-muted-foreground"
@@ -232,8 +549,9 @@ defineExpose({ focusReply, focusNoteEnd, insertAt, focusTakeoverButton })
     </div>
 
     <form
-      v-if="activeMode === 'note'"
-      class="relative rounded-lg border border-amber-300 bg-amber-50 text-amber-950 transition-shadow has-[textarea:focus]:border-amber-400 has-[textarea:focus]:ring-[3px] has-[textarea:focus]:ring-amber-400/20 dark:bg-amber-950/60 dark:text-amber-100"
+      :inert="activeMode !== 'note'"
+      :class="activeMode !== 'note' && 'invisible opacity-0 pointer-events-none !transition-none [&_*]:!transition-none'"
+      class="relative col-start-1 row-start-2 flex min-w-0 flex-col rounded-lg border border-amber-300 bg-amber-50 text-amber-950 transition-shadow has-[textarea:focus]:border-amber-400 has-[textarea:focus]:ring-[3px] has-[textarea:focus]:ring-amber-400/20 dark:bg-amber-950/60 dark:text-amber-100"
       data-inbox-note-form
       @submit.prevent="submitNote"
     >
@@ -266,7 +584,7 @@ defineExpose({ focusReply, focusNoteEnd, insertAt, focusTakeoverButton })
         :disabled="noteSending"
         :placeholder="t('inbox.notePlaceholder')"
         :aria-label="t('inbox.onlyVisibleToTeam')"
-        class="block max-h-32 min-h-16 w-full resize-none bg-transparent px-3 py-2 text-sm leading-relaxed outline-none placeholder:text-amber-900/50 disabled:cursor-not-allowed disabled:opacity-50 dark:placeholder:text-amber-100/50"
+        class="block min-h-16 w-full flex-auto resize-none bg-transparent px-3 py-2 text-sm leading-relaxed outline-none placeholder:text-amber-900/50 disabled:cursor-not-allowed disabled:opacity-50 dark:placeholder:text-amber-100/50"
         @input="emit('update:noteDraft', ($event.target as HTMLTextAreaElement).value); detectMention()"
         @click="detectMention"
         @keydown="noteKey"
@@ -291,7 +609,7 @@ defineExpose({ focusReply, focusNoteEnd, insertAt, focusTakeoverButton })
           </span>
         </div>
         <div class="flex shrink-0 items-center gap-2">
-          <span class="hidden whitespace-nowrap text-[10px] text-amber-900/60 dark:text-amber-100/60 lg:inline">Enter</span>
+          <span class="hidden whitespace-nowrap text-[10px] text-amber-900/60 dark:text-amber-100/60 @min-[32rem]/thread:inline">Enter</span>
           <Button size="sm" type="submit" class="h-9 gap-1.5 text-xs" :disabled="!noteDraft.trim() || noteSending">
             <Icon v-if="noteSending" name="lucide:loader-2" size="14" class="animate-spin" />
             {{ t('inbox.addNote') }}
@@ -300,26 +618,121 @@ defineExpose({ focusReply, focusNoteEnd, insertAt, focusTakeoverButton })
       </div>
     </form>
 
-    <form v-else @submit.prevent="canTypeReply && sendable && !uploading && !sending && emit('sendReply')">
-      <div class="overflow-hidden rounded-lg border border-border bg-card transition-shadow has-[textarea:focus]:border-primary has-[textarea:focus]:ring-[3px] has-[textarea:focus]:ring-primary/15">
+    <form
+      v-if="replyAvailable"
+      :inert="activeMode !== 'reply'"
+      :class="activeMode !== 'reply' && 'invisible opacity-0 pointer-events-none !transition-none [&_*]:!transition-none'"
+      class="col-start-1 row-start-2 flex min-w-0 flex-col"
+      @submit.prevent="submitReply"
+    >
+      <div class="flex min-w-0 flex-auto flex-col overflow-hidden rounded-lg border border-border bg-card transition-shadow has-[textarea:focus]:border-primary has-[textarea:focus]:ring-[3px] has-[textarea:focus]:ring-primary/15">
+        <div
+          v-if="showTranslateNudge"
+          data-testid="inbox-translate-nudge"
+          class="flex items-center gap-2 border-b border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground sm:px-4"
+        >
+          <Icon name="lucide:languages" size="14" class="shrink-0 text-primary" />
+          <p class="min-w-0 flex-1 leading-snug">
+            <span>{{ nudgeCustomerText }}</span>{{ /[，。]$/.test(nudgeCustomerText) ? '' : ' ' }}<a
+              href="#"
+              data-testid="inbox-translate-nudge-enable"
+              data-fdl-action="inbox_auto_translate_replies_toggle"
+              data-fdl-source="nudge"
+              class="font-medium text-primary underline-offset-2 hover:underline"
+              @mousedown.prevent
+              @click.prevent="enableCustomerLanguageTranslation"
+            >{{ t('multilingual.inbox.nudgeEnableAuto') }}</a>
+          </p>
+          <button
+            type="button"
+            data-testid="inbox-translate-nudge-dismiss"
+            class="grid size-6 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-secondary/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+            :title="t('multilingual.inbox.nudgeDismiss')"
+            :aria-label="t('multilingual.inbox.nudgeDismiss')"
+            @mousedown.prevent
+            @click="dismissTranslateNudge"
+          >
+            <Icon name="lucide:x" size="12" />
+          </button>
+        </div>
         <p v-if="isAiHandling" id="inbox-reply-unavailable" class="px-3 pt-2 text-xs text-muted-foreground">
           {{ t('inbox.aiReplyUnavailable') }}
         </p>
         <p v-else-if="assignedToOther" id="inbox-reply-unavailable" class="px-3 pt-2 text-xs text-muted-foreground">
           {{ t('inbox.assignedTakeoverHint', { name: assigneeName }) }}
         </p>
-        <div class="relative">
+        <!-- Variant header: shown after a tool rewrote the draft (translation now, AI rewrite later) -->
+        <div
+          v-if="draftVariant && canTypeReply"
+          data-testid="inbox-variant-bar"
+          class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border/70 bg-muted/35 py-1 pl-3 pr-1.5 text-[11px]"
+        >
+          <span class="inline-flex min-w-0 flex-1 items-center gap-1.5 text-muted-foreground">
+            <Icon :name="draftVariant.icon" size="13" class="shrink-0 text-primary" />
+            <span class="truncate">{{ draftVariant.caption }}</span>
+          </span>
+          <div class="flex shrink-0 items-center gap-0.5">
+            <div data-testid="inbox-view-switcher" class="inline-flex items-center rounded-md bg-background/70 p-0.5">
+              <button
+                type="button"
+                data-testid="inbox-view-original"
+                class="rounded px-2 py-0.5 font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50"
+                :class="activeView === 'original' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+                @mousedown.prevent
+                @click="activeView = 'original'"
+              >
+                {{ t('multilingual.inbox.tabOriginal') }}
+              </button>
+              <button
+                type="button"
+                data-testid="inbox-view-result"
+                class="max-w-[140px] truncate rounded px-2 py-0.5 font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50"
+                :class="activeView === 'result' ? 'bg-card text-primary shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+                @mousedown.prevent
+                @click="activeView = 'result'"
+              >
+                {{ draftVariant.label }}
+              </button>
+            </div>
+            <button
+              type="button"
+              data-testid="inbox-view-retry"
+              class="grid size-6 place-items-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-45"
+              :class="draftVariant.stale ? 'text-primary hover:bg-primary/10' : 'text-muted-foreground hover:bg-secondary/70 hover:text-foreground'"
+              :disabled="translatingDraft || sending"
+              :title="t('multilingual.inbox.retryTranslate')"
+              :aria-label="t('multilingual.inbox.retryTranslate')"
+              @mousedown.prevent
+              @click="rerunVariant"
+            >
+              <Icon name="lucide:rotate-cw" size="12" :class="translatingDraft ? 'animate-spin' : ''" />
+            </button>
+            <button
+              type="button"
+              data-testid="inbox-view-discard"
+              class="grid size-6 place-items-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-secondary/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+              :title="t('multilingual.inbox.discardTranslation')"
+              :aria-label="t('multilingual.inbox.discardTranslation')"
+              @mousedown.prevent
+              @click="discardVariant($event)"
+            >
+              <Icon name="lucide:x" size="12" />
+            </button>
+          </div>
+        </div>
+        <div class="relative flex flex-auto flex-col">
           <textarea
             ref="replyInput"
-            :value="replyDraft"
+            :value="displayedReplyText"
             :disabled="!canTypeReply || sending"
-            :placeholder="t('inbox.replyPlaceholder')"
+            :placeholder="replyPlaceholder"
             :aria-label="t('inbox.replyPlaceholder')"
             :aria-describedby="!canTypeReply ? 'inbox-reply-unavailable' : undefined"
             maxlength="4000"
             rows="3"
-            class="block max-h-32 min-h-16 w-full resize-none bg-transparent px-3 py-2 text-sm leading-relaxed outline-none disabled:cursor-not-allowed disabled:opacity-50"
-            @input="emit('update:replyDraft', ($event.target as HTMLTextAreaElement).value)"
+            class="block min-h-16 w-full flex-auto resize-none bg-transparent px-3 py-2 text-sm leading-relaxed outline-none disabled:cursor-not-allowed disabled:opacity-50"
+            @beforeinput="beforeReplyInput"
+            @input="handleReplyInput(($event.target as HTMLTextAreaElement).value)"
             @keydown.enter.exact="replyKey"
             @paste="pasteImages"
           />
@@ -356,7 +769,7 @@ defineExpose({ focusReply, focusNoteEnd, insertAt, focusTakeoverButton })
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-2 px-2 pb-2">
-          <div v-if="canTypeReply" class="flex min-w-0 items-center gap-2">
+          <div v-if="canTypeReply" class="flex items-center gap-1">
             <input
               ref="fileInput"
               type="file"
@@ -366,32 +779,61 @@ defineExpose({ focusReply, focusNoteEnd, insertAt, focusTakeoverButton })
               :disabled="sending || uploading"
               @change="pickFiles"
             >
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              class="size-8 shrink-0 text-muted-foreground hover:bg-secondary/50 hover:text-foreground dark:hover:bg-secondary/50"
-              :disabled="sending || uploading"
-              :title="t('widget.attachImage')"
-              :aria-label="t('widget.attachImage')"
-              @click="fileInput?.click()"
-            >
-              <Icon name="lucide:image" size="16" />
-            </Button>
-            <span
-              v-if="!conversation.assignee"
-              class="flex min-w-0 items-center gap-1.5 px-1 text-[11px] text-muted-foreground"
-            >
-              <Icon name="lucide:user-round-check" size="13" class="shrink-0" />
-              <span>{{ t('inbox.sendingAssignsToYou') }}</span>
-            </span>
+            <template v-for="tool in composerTools" :key="tool.id">
+              <div v-if="tool.menu" class="inline-flex items-center rounded-md hover:bg-secondary/60">
+                <ComposerToolButton
+                  :data-testid="`inbox-tool-${tool.id}`"
+                  :text="tool.label"
+                  :icon="tool.icon"
+                  :label="targetLabel"
+                  :active="tool.active"
+                  :loading="tool.loading"
+                  :disabled="tool.disabled || !displayedReplyText.trim()"
+                  data-fdl-action="inbox_reply_translate"
+                  data-fdl-source="toolbar"
+                  @mousedown.prevent
+                  @click="tool.run?.()"
+                />
+                <DropdownMenu
+                  :open="openToolMenu === tool.id"
+                  @update:open="(open: boolean) => (openToolMenu = open ? tool.id : null)"
+                >
+                  <DropdownMenuTrigger as-child>
+                    <button
+                      type="button"
+                      data-testid="inbox-translate-target"
+                      class="relative inline-flex h-8 items-center gap-0.5 rounded-r-md border-l border-border px-1 text-[11px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                      :aria-label="targetLabel"
+                      :title="targetLabel"
+                      :disabled="tool.disabled || tool.loading"
+                    >
+                      {{ formatLanguageShortBadge(targetTranslateLocale) }}
+                      <Icon name="lucide:chevron-down" size="12" />
+                      <span v-if="tool.indicator" class="absolute right-0 top-0 size-1.5 rounded-full bg-primary" aria-hidden="true" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <component :is="tool.menu" v-bind="tool.menuProps" />
+                </DropdownMenu>
+              </div>
+              <ComposerToolButton
+                v-else
+                :data-testid="`inbox-tool-${tool.id}`"
+                :icon="tool.icon"
+                :label="tool.label"
+                :active="tool.active"
+                :loading="tool.loading"
+                :disabled="tool.disabled"
+                @mousedown.prevent
+                @click="tool.run?.()"
+              />
+            </template>
+
           </div>
           <div class="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
-            <span v-if="canTypeReply" class="hidden whitespace-nowrap text-[10px] text-muted-foreground lg:inline">Enter</span>
+            <span v-if="canTypeReply" class="hidden whitespace-nowrap text-[10px] text-muted-foreground @min-[32rem]/thread:inline">Enter</span>
             <div
               class="inline-flex max-w-full items-stretch rounded-md"
               :class="[
-                !assignedToOther ? 'w-56' : '',
                 canTypeReply && (sending || uploading || !sendable) ? 'opacity-50' : '',
                 takeoverPulse && 'inbox-takeover-pulse',
               ]"

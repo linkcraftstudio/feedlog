@@ -8,7 +8,7 @@ import { generateExcerpt } from '../../../shared/utils/markdown'
 // knowledge entry point depend on the Help Center's tool vocabulary.
 export const knowledgeBaseSearchInput = helpArticleSearchInput
 
-export async function searchKnowledgeBase(pool: Pick<Pool, 'query'>, orgId: string, input: { queries: string[] }, origin: string, embed = embedHelpTexts, signal?: AbortSignal) {
+export async function searchKnowledgeBase(pool: Pick<Pool, 'query'>, orgId: string, input: { queries: string[] }, origin: string, embed = embedHelpTexts, signal?: AbortSignal, preferredLocale?: string) {
   signal?.throwIfAborted()
   const parsed = knowledgeBaseSearchInput.parse(input)
   const queries = [...new Map(parsed.queries.map(q => { const normalized = q.replace(/\s+/g, ' '); return [normalized.toLowerCase(), normalized] })).values()]
@@ -21,7 +21,7 @@ export async function searchKnowledgeBase(pool: Pick<Pool, 'query'>, orgId: stri
   }
   const warnings: KnowledgeSearchWarning[] = []
   const [helpResult, ...websiteResults] = await Promise.allSettled([
-    searchHelpArticles(pool, orgId, { queries }, origin, sharedEmbed, signal),
+    searchHelpArticles(pool, orgId, { queries }, origin, sharedEmbed, signal, preferredLocale),
     ...searchWebPageQueries(pool, orgId, queries, sharedEmbed, { signal,
       onSemanticFailure: query => warnings.push({ sourceType: 'web_page', query, stage: 'semantic' }),
     }),

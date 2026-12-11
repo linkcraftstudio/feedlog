@@ -39,18 +39,38 @@ const citationSelection = z.object({
   id: z.string(), evidenceIds: z.array(z.number().int().nonnegative()).min(1).max(3),
 }).strict()
 
-export async function loadCitationCandidates(pool: Pick<Pool, 'query'>, orgId: string, ids: string[], origin?: string) {
-  const { rows } = await pool.query<HelpEvidenceCandidate & { help_path: string | null; url: string | null }>(`SELECT a.id,a.title,a.content,a.short_id||'-'||a.slug AS help_path,NULL::text AS url
-    FROM help_article a JOIN help_collection c ON c.id=a.collection_id AND c.org_id=a.org_id
-    WHERE a.id=ANY($1::uuid[]) AND a.org_id=$2 AND a.ai_enabled AND c.ai_enabled AND a.status='published' AND c.visible
-    UNION ALL SELECT d.id,coalesce(d.metadata->>'title',d.url) AS title,
-      coalesce(d.metadata->>'content','')||E'\\n\\n[Original source]('||d.url||')' AS content,NULL::text AS help_path,d.url
-    FROM ai_training_web_page d JOIN ai_training_website s ON s.id=d.website_id AND s.org_id=d.org_id
-    WHERE d.id=ANY($1::uuid[]) AND d.org_id=$2 AND d.indexed_at IS NOT NULL AND s.ai_enabled`, [ids, orgId])
-  return rows.map(({ help_path, url, ...candidate }): CitationCandidate => ({ ...candidate,
-    sourceType: help_path ? 'help_article' : 'web_page',
-    ...(help_path && origin ? { url: new URL(`/help/${help_path}`, origin).href } : url ? { url } : {}),
-  }))
+export async function loadCitationCandidates(pool: Pick<Pool, 'query'>, orgId: string, ids: string[], origin?: string, preferredLocale?: string) {
+  const { rows } = preferredLocale
+    ? await pool.query<HelpEvidenceCandidate & { help_path: string | null; url: string | null; localized_locale: string | null }>(`SELECT a.id,
+        coalesce(pref.published_title, a.title) AS title,
+        coalesce(pref.published_content, a.content) AS content,
+        a.short_id||'-'||a.slug AS help_path,
+        NULL::text AS url,
+        CASE WHEN pref.article_id IS NOT NULL THEN $3 ELSE NULL END AS localized_locale
+      FROM help_article a JOIN help_collection c ON c.id=a.collection_id AND c.org_id=a.org_id
+      LEFT JOIN help_article_locale pref ON pref.article_id=a.id AND pref.locale=$3 AND pref.status='published'
+      WHERE a.id=ANY($1::uuid[]) AND a.org_id=$2 AND a.ai_enabled AND c.ai_enabled AND a.status='published' AND c.visible
+      UNION ALL SELECT d.id,coalesce(d.metadata->>'title',d.url) AS title,
+        coalesce(d.metadata->>'content','')||E'\\n\\n[Original source]('||d.url||')' AS content,NULL::text AS help_path,d.url,NULL::text AS localized_locale
+      FROM ai_training_web_page d JOIN ai_training_website s ON s.id=d.website_id AND s.org_id=d.org_id
+      WHERE d.id=ANY($1::uuid[]) AND d.org_id=$2 AND d.indexed_at IS NOT NULL AND s.ai_enabled`, [ids, orgId, preferredLocale])
+    : await pool.query<HelpEvidenceCandidate & { help_path: string | null; url: string | null; localized_locale?: string | null }>(`SELECT a.id,a.title,a.content,a.short_id||'-'||a.slug AS help_path,NULL::text AS url
+      FROM help_article a JOIN help_collection c ON c.id=a.collection_id AND c.org_id=a.org_id
+      WHERE a.id=ANY($1::uuid[]) AND a.org_id=$2 AND a.ai_enabled AND c.ai_enabled AND a.status='published' AND c.visible
+      UNION ALL SELECT d.id,coalesce(d.metadata->>'title',d.url) AS title,
+        coalesce(d.metadata->>'content','')||E'\\n\\n[Original source]('||d.url||')' AS content,NULL::text AS help_path,d.url
+      FROM ai_training_web_page d JOIN ai_training_website s ON s.id=d.website_id AND s.org_id=d.org_id
+      WHERE d.id=ANY($1::uuid[]) AND d.org_id=$2 AND d.indexed_at IS NOT NULL AND s.ai_enabled`, [ids, orgId])
+  return rows.map(({ help_path, url, localized_locale, ...candidate }): CitationCandidate => {
+    const pathPrefix = help_path
+      ? (localized_locale && localized_locale !== 'en' ? `/${localized_locale}/help/${help_path}` : `/help/${help_path}`)
+      : null
+    return {
+      ...candidate,
+      sourceType: pathPrefix ? 'help_article' : 'web_page',
+      ...(pathPrefix && origin ? { url: new URL(pathPrefix, origin).href } : url ? { url } : {}),
+    }
+  })
 }
 
 const CITATION_PROMPT = `Select public knowledge sources that directly support the central claims in the FINAL answer to the customer's question. Return evidence selections only. You have no authority to rewrite, correct, shorten, translate, or replace the answer or to perform actions.

@@ -7,9 +7,12 @@ interface CollectionPage {
 }
 
 const route = useRoute()
+const { locale } = useI18n()
 const localePath = useLocalePath()
 
-const { data, error } = await useFetch<CollectionPage>(`/api/help/collections/${route.params.id}`)
+const { data, error } = await useFetch<CollectionPage>(() => `/api/help/collections/${route.params.id}`, {
+  query: computed(() => ({ locale: locale.value })),
+})
 
 if (error.value) {
   throw createError({ statusCode: error.value.statusCode ?? 404, statusMessage: 'Not Found', fatal: true })

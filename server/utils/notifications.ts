@@ -4,6 +4,8 @@ import { sendNotification } from './notification-send'
 import { markPostUnreadForAuthor } from './widget-unread'
 import { resolveCommentEvents } from '../../shared/utils/notifications'
 import { resolveBranding } from '../../shared/utils/branding'
+import { normalizeLocale, type LocaleCode } from '../../shared/constants/locales'
+import { resolveMultilingual } from '../../shared/utils/multilingual'
 import { organization, user } from '../db/schemas'
 import { findStaffFeedbackRecipients } from '../services/member-preferences'
 import type { NotificationPayload } from '../db/schemas'
@@ -37,6 +39,7 @@ export interface RecipientRow {
   email: string
   post_slug: string
   post_title: string
+  user_locale?: string | null
 }
 
 // The post's subscribers across its merge family. Excludes org admins and the
@@ -53,7 +56,7 @@ export async function resolvePostThreadRecipients(orgId: string, postId: string,
       UNION ALL
       SELECT p.id FROM post p JOIN family f ON p.merged_to = f.id
     )
-    SELECT DISTINCT ps.user_id, u.email, pp.slug AS post_slug, pp.title AS post_title
+    SELECT DISTINCT ps.user_id, u.email, u.locale AS user_locale, pp.slug AS post_slug, pp.title AS post_title
     FROM post_subscription ps
     JOIN "user" u ON u.id = ps.user_id
     CROSS JOIN (SELECT slug, title FROM post WHERE id = ${postId}::uuid) pp
@@ -74,10 +77,14 @@ export async function resolvePostThreadRecipients(orgId: string, postId: string,
   `) as unknown as RecipientRow[]
 }
 
-export async function resolveOrgBranding(orgId: string): Promise<{ slug: string; brandColor: string }> {
+export async function resolveOrgBranding(orgId: string): Promise<{ slug: string; brandColor: string; defaultLocale: LocaleCode }> {
   const db = useDB()
   const rows = await db.select({ slug: organization.slug, metadata: organization.metadata }).from(organization).where(eq(organization.id, orgId)).limit(1)
-  return { slug: rows[0]?.slug ?? '', brandColor: resolveBranding(rows[0]?.metadata).primaryColor }
+  return {
+    slug: rows[0]?.slug ?? '',
+    brandColor: resolveBranding(rows[0]?.metadata).primaryColor,
+    defaultLocale: resolveMultilingual(rows[0]?.metadata).defaultLocale,
+  }
 }
 
 // Mail an already-resolved recipient set. Called inside waitUntil.
@@ -89,6 +96,7 @@ export async function deliverToRecipients(
   typeKey: PostThreadType,
   payload: NotificationPayload,
   requestOrigin?: string,
+  defaultLocale: LocaleCode = 'en',
 ): Promise<void> {
   for (const r of recipients) {
     await sendNotification({
@@ -100,6 +108,7 @@ export async function deliverToRecipients(
       postSlug: r.post_slug,
       postTitle: r.post_title,
       payload,
+      locale: normalizeLocale(r.user_locale) ?? defaultLocale,
       requestOrigin,
     })
   }
@@ -108,7 +117,7 @@ export async function deliverToRecipients(
 // Comment path — resolve and deliver in one go; the caller doesn't need a count.
 async function emitAdminReply(input: CommentEmitInput): Promise<void> {
   const db = useDB()
-  const { slug: orgSlug, brandColor } = await resolveOrgBranding(input.orgId)
+  const { slug: orgSlug, brandColor, defaultLocale } = await resolveOrgBranding(input.orgId)
   if (!orgSlug) {
     console.error(`[notifications] no org slug, skipping org=${input.orgId}`)
     return
@@ -122,7 +131,7 @@ async function emitAdminReply(input: CommentEmitInput): Promise<void> {
     snippet: input.snippet.slice(0, 280),
     actorName: actor?.name ?? undefined,
     actorImage: actor?.image ?? null,
-  }, input.requestOrigin)
+  }, input.requestOrigin, defaultLocale)
 }
 
 // Only an admin's top-level comment notifies anyone (official reply).
@@ -155,7 +164,7 @@ export async function resolveOrgAdminRecipients(orgId: string, actorId: string) 
 
 export async function emitAdminNotification(input: AdminEmitInput): Promise<void> {
   const db = useDB()
-  const { slug: orgSlug, brandColor } = await resolveOrgBranding(input.orgId)
+  const { slug: orgSlug, brandColor, defaultLocale } = await resolveOrgBranding(input.orgId)
   if (!orgSlug) {
     console.error(`[notifications] no org slug, skipping org=${input.orgId}`)
     return
@@ -179,6 +188,7 @@ export async function emitAdminNotification(input: AdminEmitInput): Promise<void
       postSlug: input.postSlug,
       postTitle: input.postTitle,
       payload,
+      locale: r.locale ?? defaultLocale,
       requestOrigin: input.requestOrigin,
     })
   }

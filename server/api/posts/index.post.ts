@@ -11,6 +11,8 @@ export default defineEventHandler(async (event) => {
 
   const created = await contentTransaction(event, orgId, session.user.id, context => createFeedback(context, body))
 
+  event.waitUntil(syncUserLocale(session.user.id, resolveRequestLocale(event)))
+
   const author = await fetchPostAuthor(session.user.id)
 
   setResponseStatus(event, 201)

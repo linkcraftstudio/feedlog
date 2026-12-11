@@ -84,7 +84,7 @@ function dayBoundary(date: string, plusDays = 0): string | undefined {
 
 export function filterApiQuery(
   conditions: FilterCondition[],
-  extra: { q?: string, sort?: string, order?: string, page?: number, pageSize?: number } = {},
+  extra: { q?: string, sort?: string, order?: string, page?: number, pageSize?: number, locale?: string } = {},
 ): Record<string, string | number | undefined> {
   const query: Record<string, string | number | undefined> = { merged: 'canonical_only', ...extra }
 

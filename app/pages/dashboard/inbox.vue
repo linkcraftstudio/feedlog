@@ -2,12 +2,25 @@
 import { toast } from 'vue-sonner'
 import { handoffNotice as customerNoticeKind, isSystemHandoffReason, type SystemEventPart } from '#layers/feedlog/shared/inbox/state'
 import type { Content } from '#layers/feedlog/shared/agent/content'
+import {
+  formatLocaleDisplayName,
+  normalizeLocale,
+  type LocaleCode,
+} from '#layers/feedlog/shared/constants/locales'
 import InboxStatusBadge from '#layers/feedlog/app/components/inbox/StatusBadge.vue'
 import InboxCustomerDetails from '#layers/feedlog/app/components/inbox/CustomerDetails.vue'
 import InboxQueueNav from '#layers/feedlog/app/components/inbox/QueueNav.vue'
 import InboxRowMenu from '#layers/feedlog/app/components/inbox/RowMenu.vue'
 import InboxComposer from '#layers/feedlog/app/components/inbox/Composer.vue'
 import { INBOX_STATUS_FILTERS, inboxStatusFilter, type InboxStatusFilter } from '#layers/feedlog/app/composables/useInboxStatus'
+import {
+  deriveConversationCustomerLocale,
+  hasLanguageAction,
+  hasWorkingTranslation,
+  resolveMessageLanguageState,
+  showsWorkingTranslation,
+} from '#layers/feedlog/shared/utils/inbox-message-translation'
+import { selectFallbackWindowBatches, selectWindowedBatches, type WindowedElementRect } from '#layers/feedlog/app/utils/viewport-window'
 import type {
   InboxBatchResult,
   InboxConversation,
@@ -49,6 +62,435 @@ const {
 } = useInboxBadge()
 
 const currentUserId = computed(() => session.value?.user.id ?? '')
+const portalOrg = usePortalOrg()
+
+// Incoming auto-translation defaults to on until the member disables it in the message menu.
+const memberPref = reactive<{
+  locale: LocaleCode | null
+  autoTranslateIncoming: boolean
+  autoTranslateReplies: boolean
+}>({
+  locale: null,
+  autoTranslateIncoming: true,
+  autoTranslateReplies: false,
+})
+
+const preferencesLoaded = ref(false)
+const workingLocale = computed<LocaleCode>(() =>
+  memberPref.locale ?? normalizeLocale(route.path.split('/')[1]) ?? portalOrg.value.multilingual.defaultLocale,
+)
+
+watch(workingLocale, () => {
+  failedAutoTranslateKeys.clear()
+  failedPreviewKeys.clear()
+  void refreshList()
+  if (selected.value) void loadDetail(selected.value, false, true)
+  else void autoTranslateVisibleItems()
+})
+
+async function loadMemberPreferences() {
+  try {
+    const res = await useApiFetch<{
+      locale?: string | null
+      inbox_translation?: { auto_translate_incoming?: boolean; auto_translate_replies?: boolean }
+    }>('/api/me/preferences')
+    memberPref.locale = normalizeLocale(res.locale) ?? null
+    memberPref.autoTranslateIncoming = res.inbox_translation?.auto_translate_incoming ?? true
+    memberPref.autoTranslateReplies = res.inbox_translation?.auto_translate_replies ?? false
+  } catch {
+    // Continue using the default preferences when the request fails.
+  } finally {
+    preferencesLoaded.value = true
+    void autoTranslateVisibleItems()
+    void autoTranslateListPreviews()
+  }
+}
+
+onMounted(() => { void loadMemberPreferences() })
+
+const translatingItemIds = reactive(new Set<string>())
+const showAllOriginals = ref(false)
+const threadTranslationAction = computed(() => t(threadShowsTranslations.value
+  ? 'multilingual.inbox.showOriginals'
+  : 'multilingual.feedback.showTranslation'))
+const toggledOriginalIds = reactive(new Set<string>())
+
+function toggleSetItem(set: Set<string>, id: string) {
+  if (set.has(id)) set.delete(id)
+  else set.add(id)
+}
+
+function toggleShowAllOriginals() {
+  showAllOriginals.value = threadShowsTranslations.value
+  toggledOriginalIds.clear()
+  if (!showAllOriginals.value) {
+    for (const item of visibleItems.value.filter(itemHasWorkingVersion)) manualTranslatedIds.add(item.id)
+  }
+}
+
+function isShowingOriginal(itemId: string): boolean {
+  return showAllOriginals.value ? !toggledOriginalIds.has(itemId) : toggledOriginalIds.has(itemId)
+}
+
+function itemPlainText(item: { content: Content }): string {
+  return item.content.parts
+    .filter((p): p is { type: 'text'; text: string } => p.type === 'text')
+    .map(p => p.text)
+    .join('\n')
+}
+
+function localeName(code: string | null | undefined) {
+  return formatLocaleDisplayName(code, locale.value)
+}
+
+async function toggleAutoTranslateIncoming(enabled: boolean) {
+  const prev = memberPref.autoTranslateIncoming
+  memberPref.autoTranslateIncoming = enabled
+  try {
+    await useApiFetch('/api/me/preferences', {
+      method: 'PATCH',
+      body: { inbox_translation: { auto_translate_incoming: enabled } },
+    })
+    if (enabled) {
+      void autoTranslateVisibleItems()
+      void autoTranslateListPreviews()
+    }
+  } catch {
+    memberPref.autoTranslateIncoming = prev
+    toast.error(t('inbox.operationFailed'))
+  }
+}
+
+async function toggleAutoTranslateReplies(enabled: boolean) {
+  const prev = memberPref.autoTranslateReplies
+  memberPref.autoTranslateReplies = enabled
+  try {
+    await useApiFetch('/api/me/preferences', {
+      method: 'PATCH',
+      body: { inbox_translation: { auto_translate_replies: enabled } },
+    })
+  } catch {
+    memberPref.autoTranslateReplies = prev
+    toast.error(t('inbox.operationFailed'))
+  }
+}
+
+function itemHasWorkingVersion(item: InboxDetail['items'][number]): boolean {
+  return hasWorkingTranslation(item, workingLocale.value)
+}
+
+function itemHasLanguageMenu(item: InboxDetail['items'][number]) {
+  return hasLanguageAction(item, workingLocale.value, itemPlainText(item))
+}
+
+function itemLanguageState(item: InboxDetail['items'][number]) {
+  return resolveMessageLanguageState(item, {
+    workingLocale: workingLocale.value,
+    plainText: itemPlainText(item),
+    isShowingOriginal: isShowingOriginal(item.id),
+    autoTranslateIncoming: memberPref.autoTranslateIncoming,
+    isManuallyTranslated: manualTranslatedIds.has(item.id),
+  })
+}
+
+function itemLangLabelText(item: InboxDetail['items'][number]): string {
+  const state = itemLanguageState(item)
+  if (state.kind === 'none') return ''
+  if (state.kind === 'showing_translation') {
+    const srcLang = localeName(state.sourceLocale)
+    return srcLang
+      ? t('multilingual.inbox.translatedFrom', { lang: srcLang })
+      : t('multilingual.feedback.translatedAuto')
+  }
+  return t('multilingual.inbox.translateTo', { lang: localeName(state.targetLocale) })
+}
+
+function itemLangMenuText(item: InboxDetail['items'][number]): string {
+  const state = itemLanguageState(item)
+  if (state.kind === 'none') return ''
+  if (state.kind === 'showing_translation') {
+    return t('multilingual.inbox.viewOriginal')
+  }
+  return t('multilingual.inbox.translateTo', { lang: localeName(state.targetLocale) })
+}
+
+function toggleItemLanguageQuick(item: InboxDetail['items'][number]) {
+  if (itemHasWorkingVersion(item)) {
+    if (!itemShowsTranslation(item)) {
+      manualTranslatedIds.add(item.id)
+      if (isShowingOriginal(item.id)) toggleSetItem(toggledOriginalIds, item.id)
+    } else toggleSetItem(toggledOriginalIds, item.id)
+  } else if (!translatingItemIds.has(item.id)) {
+    void translateItem(item.id, true)
+  }
+}
+
+function itemShowsTranslation(item: InboxDetail['items'][number]) {
+  return showsWorkingTranslation(item, {
+    workingLocale: workingLocale.value,
+    isShowingOriginal: isShowingOriginal(item.id),
+    autoTranslateIncoming: memberPref.autoTranslateIncoming,
+    isManuallyTranslated: manualTranslatedIds.has(item.id),
+  })
+}
+
+const manualTranslatedIds = reactive(new Set<string>())
+
+function partsToPreview(parts: Content['parts']): string | null {
+  const clean = parts
+    .filter((p): p is { type: 'text'; text: string } => p.type === 'text')
+    .map(p => p.text)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!clean) return null
+  return clean.length > 140 ? `${clean.slice(0, 140)}…` : clean
+}
+
+function rowPreviewText(row: InboxConversation): string {
+  if (memberPref.autoTranslateIncoming && row.translatedPreview) return row.translatedPreview
+  return row.previewText || row.title || t('inbox.title')
+}
+
+const failedPreviewKeys = new Set<string>()
+const translatingPreviewKeys = reactive(new Set<string>())
+const failedAutoTranslateKeys = new Set<string>()
+let timelineTranslateTimer: ReturnType<typeof setTimeout> | undefined
+let listTranslateTimer: ReturnType<typeof setTimeout> | undefined
+
+function scheduleTimelineWindowTranslate() {
+  clearTimeout(timelineTranslateTimer)
+  timelineTranslateTimer = setTimeout(() => {
+    void autoTranslateVisibleItems()
+  }, 180)
+}
+
+function scheduleListPreviewTranslate() {
+  clearTimeout(listTranslateTimer)
+  listTranslateTimer = setTimeout(() => {
+    void autoTranslateListPreviews()
+  }, 180)
+}
+
+function handleTimelineScroll() {
+  reportRead()
+  scheduleTimelineWindowTranslate()
+}
+
+function measureWindowElements(
+  container: HTMLElement | null,
+  selector: string,
+  idAttr: string,
+  eligibleIds: Set<string>,
+): { rects: WindowedElementRect[]; viewportHeight: number } {
+  if (!container || !container.clientHeight) {
+    return { rects: [], viewportHeight: 0 }
+  }
+  const containerRect = container.getBoundingClientRect()
+  const rects: WindowedElementRect[] = []
+  for (const el of container.querySelectorAll<HTMLElement>(selector)) {
+    const id = el.getAttribute(idAttr)
+    if (!id || !eligibleIds.has(id)) continue
+    const r = el.getBoundingClientRect()
+    rects.push({
+      id,
+      relTop: r.top - containerRect.top,
+      relBottom: r.bottom - containerRect.top,
+    })
+  }
+  return { rects, viewportHeight: container.clientHeight }
+}
+
+async function translateConversationItemsBatch(convId: string, itemIds: string[], targetLocale: string) {
+  const chunks: string[][] = []
+  for (let i = 0; i < itemIds.length; i += 20) {
+    chunks.push(itemIds.slice(i, i + 20))
+  }
+  const byId = new Map<string, NonNullable<InboxDetail['items'][number]['translation']>>()
+  let customerLocaleUpdate: string | null = null
+  await Promise.all(chunks.map(async (chunk) => {
+    const res = await useApiFetch<InboxDetail>(`/api/admin/inbox/conversations/${convId}`, {
+      query: {
+        locale: targetLocale,
+        translate: '1',
+        itemIds: chunk.join(','),
+      },
+    })
+    if (res.conversation?.customerLocale) {
+      customerLocaleUpdate = res.conversation.customerLocale
+    }
+    for (const item of res.items ?? []) {
+      if (item.translation) byId.set(item.id, item.translation)
+    }
+  }))
+  return { byId, customerLocaleUpdate }
+}
+
+async function translateItem(itemId: string, manual = false) {
+  const convId = selected.value
+  if (!convId || translatingItemIds.has(itemId)) return
+  translatingItemIds.add(itemId)
+  if (manual) {
+    manualTranslatedIds.add(itemId)
+    if (isShowingOriginal(itemId)) toggleSetItem(toggledOriginalIds, itemId)
+  }
+  const targetLocale = workingLocale.value
+  failedAutoTranslateKeys.delete(`${convId}:${itemId}:${targetLocale}`)
+  try {
+    const { byId, customerLocaleUpdate } = await translateConversationItemsBatch(convId, [itemId], targetLocale)
+    const hit = byId.get(itemId)
+    if (!hit) {
+      if (manual) toast.error(t('multilingual.sync.failed'))
+      return
+    }
+    if (workingLocale.value !== targetLocale) return
+    if (detail.value && detail.value.conversation.id === convId) {
+      const target = detail.value.items.find(i => i.id === itemId)
+      if (target) {
+        target.translation = hit
+      }
+      if (customerLocaleUpdate) {
+        detail.value.conversation.customerLocale = customerLocaleUpdate
+      }
+    }
+    const listRow = rows.value.find(r => r.id === convId)
+    if (listRow && listRow.latestItemId === itemId && workingLocale.value === targetLocale) {
+      const preview = partsToPreview(hit.translatedParts)
+      if (preview) listRow.translatedPreview = preview
+    }
+  } catch {
+    toast.error(t('inbox.operationFailed'))
+  } finally {
+    translatingItemIds.delete(itemId)
+  }
+}
+
+async function autoTranslateVisibleItems() {
+  const convId = selected.value
+  if (!preferencesLoaded.value || !memberPref.autoTranslateIncoming || !detail.value || !convId) return
+  const targetLocale = workingLocale.value
+  const eligibleIds: string[] = []
+  for (const item of detail.value.items) {
+    if (item.authorType !== 'customer' && item.authorType !== 'staff' && item.authorType !== 'agent') continue
+    if (item.translation?.locale === targetLocale) continue
+    if (translatingItemIds.has(item.id)) continue
+    if (failedAutoTranslateKeys.has(`${convId}:${item.id}:${targetLocale}`)) continue
+    if (!itemPlainText(item).trim()) continue
+    eligibleIds.push(item.id)
+  }
+  if (!eligibleIds.length) return
+
+  const { rects, viewportHeight } = measureWindowElements(
+    timeline.value,
+    '[data-inbox-message]',
+    'data-inbox-message',
+    new Set(eligibleIds),
+  )
+  const batches = rects.length && viewportHeight
+    ? selectWindowedBatches(rects, viewportHeight, { batchSize: 8, maxBatches: 3 })
+    : selectFallbackWindowBatches(eligibleIds, { anchorId: highlightItemId.value, batchSize: 8, maxBatches: 3 })
+
+  for (const batch of batches) {
+    if (selected.value !== convId || workingLocale.value !== targetLocale) break
+    const runnable = batch.filter((id) => {
+      if (translatingItemIds.has(id)) return false
+      const current = detail.value?.items.find(i => i.id === id)
+      return Boolean(current && current.translation?.locale !== targetLocale)
+    })
+    if (!runnable.length) continue
+    for (const id of runnable) translatingItemIds.add(id)
+    try {
+      const { byId, customerLocaleUpdate } = await translateConversationItemsBatch(convId, runnable, targetLocale)
+      if (selected.value !== convId || workingLocale.value !== targetLocale) break
+      for (const itemId of runnable) {
+        const hit = byId.get(itemId)
+        if (!hit) {
+          failedAutoTranslateKeys.add(`${convId}:${itemId}:${targetLocale}`)
+          continue
+        }
+        if (detail.value && detail.value.conversation.id === convId) {
+          const target = detail.value.items.find(i => i.id === itemId)
+          if (target) target.translation = hit
+          if (customerLocaleUpdate) detail.value.conversation.customerLocale = customerLocaleUpdate
+        }
+        const listRow = rows.value.find(r => r.id === convId)
+        if (listRow && listRow.latestItemId === itemId) {
+          const preview = partsToPreview(hit.translatedParts)
+          if (preview) listRow.translatedPreview = preview
+        }
+      }
+    } catch {
+      for (const itemId of runnable) failedAutoTranslateKeys.add(`${convId}:${itemId}:${targetLocale}`)
+    } finally {
+      for (const itemId of runnable) translatingItemIds.delete(itemId)
+    }
+  }
+}
+
+async function autoTranslateListPreviews() {
+  if (!preferencesLoaded.value || !memberPref.autoTranslateIncoming) return
+  const targetLocale = workingLocale.value
+  const eligibleRows: InboxConversation[] = []
+  for (const row of rows.value) {
+    if (row.translatedPreview || !row.latestItemId || !row.previewText?.trim()) continue
+    const key = `${row.id}:${row.latestItemId}:${targetLocale}`
+    if (translatingPreviewKeys.has(key) || failedPreviewKeys.has(key)) continue
+    eligibleRows.push(row)
+  }
+  if (!eligibleRows.length) return
+
+  const eligibleIds = new Set(eligibleRows.map(r => r.id))
+  const { rects, viewportHeight } = measureWindowElements(
+    listContainer.value,
+    '[data-inbox-conversation-id]',
+    'data-inbox-conversation-id',
+    eligibleIds,
+  )
+  const batches = rects.length && viewportHeight
+    ? selectWindowedBatches(rects, viewportHeight, { batchSize: 8, maxBatches: 3 })
+    : selectFallbackWindowBatches(eligibleRows.map(r => r.id), { batchSize: 8, maxBatches: 3, preferHead: true })
+
+  for (const batch of batches) {
+    if (workingLocale.value !== targetLocale) break
+    const pending = batch
+      .map(convId => eligibleRows.find(r => r.id === convId))
+      .filter((r): r is InboxConversation => Boolean(r && r.latestItemId))
+      .map(r => ({ convId: r.id, itemId: r.latestItemId!, key: `${r.id}:${r.latestItemId}:${targetLocale}` }))
+      .filter(p => !translatingPreviewKeys.has(p.key))
+    if (!pending.length) continue
+
+    for (const p of pending) translatingPreviewKeys.add(p.key)
+    try {
+      const res = await useApiFetch<{ items: InboxConversation[] }>('/api/admin/inbox/conversations', {
+        query: {
+          locale: targetLocale,
+          translate: '1',
+          ids: pending.map(p => p.convId).join(','),
+        },
+      })
+      if (workingLocale.value !== targetLocale) break
+      const returnedById = new Map((res.items ?? []).map(r => [r.id, r]))
+      for (const p of pending) {
+        const updated = returnedById.get(p.convId)
+        if (!updated?.translatedPreview) {
+          failedPreviewKeys.add(p.key)
+          continue
+        }
+        const targetRow = rows.value.find(r => r.id === p.convId)
+        if (!targetRow || targetRow.latestItemId !== p.itemId) continue
+        targetRow.translatedPreview = updated.translatedPreview
+        if (updated.customerLocale) {
+          targetRow.customerLocale = updated.customerLocale
+        }
+      }
+    } catch {
+      for (const p of pending) failedPreviewKeys.add(p.key)
+    } finally {
+      for (const p of pending) translatingPreviewKeys.delete(p.key)
+    }
+  }
+}
+
 const canReassign = computed(() => {
   const role = org.value.role ?? ''
   return role
@@ -69,6 +511,7 @@ async function loadMembers() {
 }
 
 const searchOpen = ref(false)
+const listContainer = ref<HTMLElement | null>(null)
 const timeline = ref<HTMLElement | null>(null)
 const composerRef = ref<InstanceType<typeof InboxComposer> | null>(null)
 const rowMenus = new Map<string, InstanceType<typeof InboxRowMenu>>()
@@ -288,7 +731,6 @@ watch([() => detail.value?.conversation, () => onboarding.value.highlightReply],
 })
 
 const takeoverFocusId = ref<string | null>(null)
-const isAiHandling = computed(() => detail.value?.conversation.status === 'ai_handling')
 const canReply = computed(
   () =>
     !!detail.value &&
@@ -331,10 +773,15 @@ function handoffNotice(part: SystemEventPart) {
   return t(`inbox.handoffNotices.${key}`)
 }
 
+function customerHandoff(content: Content) {
+  return content.parts.find((part): part is SystemEventPart =>
+    part.type === 'system_event' && part.kind === 'handoff' && !isSystemHandoffReason(part.reason),
+  )
+}
+
 function customerConfirmation(content: Content) {
-  const part = content.parts.find((p) => p.type === 'system_event' && p.kind === 'handoff')
-  if (part?.type !== 'system_event') return ''
-  return part.customerNotice ?? t(`widget.conversationNotices.${customerNoticeKind(part.reason, part.rule?.id)}`)
+  const part = customerHandoff(content)
+  return part ? t(`widget.conversationNotices.${customerNoticeKind(part.reason, part.rule?.id)}`) : ''
 }
 
 function systemNoticeText(
@@ -388,6 +835,36 @@ const visibleItems = computed(() =>
     (item) => item.authorType !== 'system' || item.content.parts.some(showSystemNotice),
   ),
 )
+
+const hasThreadTranslations = computed(() => visibleItems.value.some(itemHasWorkingVersion))
+const threadShowsTranslations = computed(() => visibleItems.value.some(itemShowsTranslation))
+const effectiveCustomerLocale = computed(() =>
+  detail.value
+    ? deriveConversationCustomerLocale(detail.value.items, detail.value.conversation.customerLocale)
+    : null,
+)
+const detailConversationWithLocale = computed(() =>
+  detail.value
+    ? { ...detail.value.conversation, customerLocale: effectiveCustomerLocale.value }
+    : null,
+)
+
+const threadTitle = computed(() => {
+  const conv = detail.value?.conversation
+  if (!conv) return t('inbox.title')
+  const firstCustomer = detail.value?.items.find((item) => item.authorType === 'customer')
+  if (firstCustomer && itemShowsTranslation(firstCustomer) && firstCustomer.translation) {
+    const line = firstCustomer.translation.translatedParts
+      .filter((p): p is { type: 'text'; text: string } => p.type === 'text')
+      .map(p => p.text)
+      .join(' ')
+      .split(/\r?\n/)[0]
+      ?.replace(/\s+/g, ' ')
+      .trim()
+    if (line) return line.length > 120 ? `${line.slice(0, 120)}…` : line
+  }
+  return conv.title || t('inbox.title')
+})
 
 function noteTextOf(content: Content) {
   const part = content.parts.find((p) => p.type === 'text')
@@ -444,6 +921,7 @@ async function refreshList(more = false) {
             priority: filters.priority,
             q: filters.q,
             sort: activeSort.value,
+            locale: workingLocale.value,
             ...(cursor ? { cursor } : {}),
           },
         },
@@ -453,6 +931,8 @@ async function refreshList(more = false) {
         ? [...new Map([...rows.value, ...data.items].map((row) => [row.id, row])).values()]
         : data.items
       nextCursor.value = data.nextCursor
+      await nextTick()
+      void autoTranslateListPreviews()
     }
     void refreshBadge()
   } catch {
@@ -464,13 +944,14 @@ async function refreshList(more = false) {
 
 async function loadDetail(id: string, older = false, initial = false) {
   const version = detailVersion
+  const requestedLocale = workingLocale.value
   const query = older
-    ? { beforeSeq: detail.value?.nextBeforeSeq }
+    ? { beforeSeq: detail.value?.nextBeforeSeq, locale: workingLocale.value }
     : initial
-      ? {}
-      : { afterSeq: detail.value?.nextAfterSeq ?? 0 }
+      ? { locale: workingLocale.value }
+      : { afterSeq: detail.value?.nextAfterSeq ?? 0, locale: workingLocale.value }
   const data = await useApiFetch<InboxDetail>(`/api/admin/inbox/conversations/${id}`, { query })
-  if (id !== selected.value || version !== detailVersion) return
+  if (id !== selected.value || version !== detailVersion || requestedLocale !== workingLocale.value) return
   Object.assign(emailResults, data.emails)
   const atBottom =
     !timeline.value || timeline.value.scrollHeight - timeline.value.scrollTop - timeline.value.clientHeight < 80
@@ -482,6 +963,10 @@ async function loadDetail(id: string, older = false, initial = false) {
     if (data.conversation.lastSeq < detail.value.conversation.lastSeq) return
     detail.value = {
       ...data,
+      conversation: {
+        ...data.conversation,
+        customerLocale: data.conversation.customerLocale ?? detail.value.conversation.customerLocale ?? null,
+      },
       items,
       nextBeforeSeq: older ? data.nextBeforeSeq : detail.value.nextBeforeSeq,
       nextAfterSeq: older ? data.nextAfterSeq : data.nextAfterSeq,
@@ -500,6 +985,7 @@ async function loadDetail(id: string, older = false, initial = false) {
       timeline.value.scrollTop = timeline.value.scrollHeight
     }
   }
+  void autoTranslateVisibleItems()
   if (!older) reportRead()
 }
 
@@ -537,6 +1023,8 @@ function clearSelection() {
   selected.value = null
   detail.value = null
   highlightItemId.value = null
+  showAllOriginals.value = false
+  toggledOriginalIds.clear()
   detailVersion++
 }
 
@@ -547,7 +1035,11 @@ function select(id: string, mentionItemId?: string) {
 }
 
 async function open(id: string) {
-  if (id !== selected.value) takeoverFocusId.value = null
+  if (id !== selected.value) {
+    takeoverFocusId.value = null
+    showAllOriginals.value = false
+    toggledOriginalIds.clear()
+  }
   detailVersion++
   selected.value = id
   detail.value = null
@@ -668,15 +1160,22 @@ async function executeCommand(action: string, extra: Record<string, unknown> = {
   const sendable = !!replyDraft.value.trim() || images.value.length > 0
   if (action === 'reply' && (!canReply.value || !sendable || uploading.value)) return
 
+  const finalReplyText = replyDraft.value.trim()
+  const translationCache = extra.translationCache as { locale: string; sourceLocale?: string; text: string } | undefined
+
   const content: Content = {
     parts: [
-      ...(replyDraft.value.trim() ? [{ type: 'text' as const, text: replyDraft.value.trim() }] : []),
+      ...(finalReplyText ? [{ type: 'text' as const, text: finalReplyText }] : []),
       ...images.value.map((image) => ({ type: 'image' as const, storage_key: image.key })),
     ],
   }
   const payload =
     action === 'reply'
-      ? { notifyByEmail: deliveryMode.value === 'immediate', content }
+      ? {
+          notifyByEmail: deliveryMode.value === 'immediate',
+          content,
+          ...(translationCache && finalReplyText ? { translationCache } : {}),
+        }
       : { action, ...extra }
   const signature = JSON.stringify([action, payload])
   let request = pending.get(id)
@@ -696,8 +1195,18 @@ async function executeCommand(action: string, extra: Record<string, unknown> = {
     )
     pending.delete(id)
     const row = rows.value.find((r) => r.id === id)
-    if (row) Object.assign(row, result.conversation)
-    if (id === selected.value && detail.value) detail.value.conversation = result.conversation
+    if (row) {
+      Object.assign(row, {
+        ...result.conversation,
+        customerLocale: result.conversation.customerLocale ?? row.customerLocale ?? null,
+      })
+    }
+    if (id === selected.value && detail.value) {
+      detail.value.conversation = {
+        ...result.conversation,
+        customerLocale: result.conversation.customerLocale ?? detail.value.conversation.customerLocale ?? null,
+      }
+    }
 
     if (action === 'takeover' && id === selected.value && version === detailVersion) {
       if (result.conversation.takeoverPending) takeoverFocusId.value = id
@@ -1055,6 +1564,8 @@ onBeforeUnmount(() => {
   listVersion++
   clearInterval(polling)
   clearTimeout(highlightTimer)
+  clearTimeout(timelineTranslateTimer)
+  clearTimeout(listTranslateTimer)
   media?.removeEventListener('change', updateWidth)
   document.removeEventListener('visibilitychange', reportRead)
 })
@@ -1070,6 +1581,7 @@ const { data: initialList, error: initialListError, status: initialListStatus } 
     priority: filters.priority,
     q: filters.q,
     sort: activeSort.value,
+    locale: workingLocale.value,
   },
   immediate: canAccessInbox.value && !isMentions.value,
   lazy: true,
@@ -1082,6 +1594,7 @@ watch(
     if (data) {
       rows.value = data.items
       nextCursor.value = data.nextCursor
+      void nextTick().then(() => autoTranslateListPreviews())
     }
     error.value = failure ? t('inbox.loadFailed') : ''
     loading.value = status === 'pending'
@@ -1379,7 +1892,7 @@ watch(
           </div>
         </div>
 
-        <div class="min-h-0 flex-1 overflow-y-auto">
+        <div ref="listContainer" class="min-h-0 flex-1 overflow-y-auto" @scroll.passive="scheduleListPreviewTranslate">
           <div v-if="loading && !(isMentions ? mentionRows.length : rows.length)" role="status" class="flex items-center justify-center py-16">
             <div class="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
             <span class="sr-only">{{ t('inbox.loading') }}</span>
@@ -1451,7 +1964,8 @@ watch(
               class="group flex w-full cursor-pointer items-center gap-3 border-b border-l-2 px-4 py-3.5 text-left transition-colors hover:bg-secondary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               :class="selected === row.id ? 'border-l-primary bg-primary/5' : 'border-l-transparent'"
               :aria-current="selected === row.id ? 'true' : undefined"
-              :aria-label="`${authorName(row.customer)}: ${row.previewText || row.title || t('inbox.title')}`"
+              :aria-label="`${authorName(row.customer)}: ${rowPreviewText(row)}`"
+              :data-inbox-conversation-id="row.id"
               data-inbox-conversation
               @click="select(row.id)"
               @contextmenu.prevent="rowMenus.get(row.id)?.openMenu()"
@@ -1486,7 +2000,7 @@ watch(
                     :class="isUnread(row.id) ? 'font-bold' : 'font-medium'"
                     data-inbox-preview
                   >
-                    {{ row.previewText || row.title || t('inbox.title') }}
+                    {{ rowPreviewText(row) }}
                   </span>
                   <InboxRowMenu
                     :ref="(el) => setRowMenuRef(row.id, el)"
@@ -1577,27 +2091,48 @@ watch(
         </div>
       </div>
 
-      <section v-else-if="detail" class="flex min-w-0 flex-1 flex-col" data-inbox-thread>
-        <header class="flex h-14 shrink-0 items-center gap-2 border-b border-border bg-card px-3 sm:px-4">
+      <section v-else-if="detail" class="@container/thread flex min-w-0 flex-1 flex-col" data-inbox-thread>
+        <header
+          class="flex shrink-0 flex-wrap items-center justify-end gap-2 border-b border-border bg-card px-3 py-2 sm:px-4"
+          :class="hasThreadTranslations ? 'min-h-14' : 'h-14'"
+        >
+          <div
+            class="flex min-w-0 flex-1 items-center gap-2"
+            :class="{ '@max-[36rem]/thread:basis-full': hasThreadTranslations }"
+          >
+            <Button
+              variant="ghost"
+              size="icon"
+              class="size-8 shrink-0 text-muted-foreground hover:bg-secondary/50 hover:text-foreground md:hidden"
+              :title="t('inbox.back')"
+              :aria-label="t('inbox.back')"
+              @click="clearSelection"
+            >
+              <Icon name="lucide:arrow-left" size="16" />
+            </Button>
+            <h2
+              class="min-w-0 flex-1 truncate font-heading text-sm font-semibold"
+              :title="threadTitle"
+            >
+              {{ threadTitle }}
+            </h2>
+            <span class="inline-flex shrink-0" tabindex="0" :title="statusHint" :aria-label="statusHint">
+              <InboxStatusBadge :status="detail.conversation.status" class="h-8 px-2 text-xs" />
+            </span>
+          </div>
           <Button
-            variant="ghost"
-            size="icon"
-            class="size-8 shrink-0 text-muted-foreground hover:bg-secondary/50 hover:text-foreground md:hidden"
-            :title="t('inbox.back')"
-            :aria-label="t('inbox.back')"
-            @click="clearSelection"
+            v-if="hasThreadTranslations"
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid="inbox-toggle-originals"
+            class="h-8 cursor-pointer gap-1.5 border-input px-2.5 text-xs text-foreground hover:bg-secondary"
+            :title="threadTranslationAction"
+            @click="toggleShowAllOriginals"
           >
-            <Icon name="lucide:arrow-left" size="16" />
+            <Icon name="lucide:languages" size="16" />
+            {{ threadTranslationAction }}
           </Button>
-          <h2
-            class="min-w-0 flex-1 truncate font-heading text-sm font-semibold"
-            :title="detail.conversation.title || t('inbox.title')"
-          >
-            {{ detail.conversation.title || t('inbox.title') }}
-          </h2>
-          <span tabindex="0" :title="statusHint" :aria-label="statusHint">
-            <InboxStatusBadge :status="detail.conversation.status" />
-          </span>
           <DropdownMenu v-if="detailCanSnooze">
             <DropdownMenuTrigger as-child>
               <Button
@@ -1669,7 +2204,7 @@ watch(
           ref="timeline"
           class="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-4 sm:p-5"
           data-inbox-timeline
-          @scroll.passive="reportRead"
+          @scroll.passive="handleTimelineScroll"
         >
           <div v-if="detail.nextBeforeSeq" class="text-center">
             <Button variant="ghost" size="sm" class="text-xs" @click="loadDetail(selected!, true)">
@@ -1680,7 +2215,7 @@ watch(
           <article v-for="item in visibleItems" :key="item.id" :data-inbox-message="item.id">
             <template v-if="item.authorType === 'system'">
               <div
-                v-if="item.content.parts.some((part) => part.type === 'system_event' && part.kind === 'handoff' && !isSystemHandoffReason(part.reason))"
+                v-if="customerHandoff(item.content)"
                 class="flex items-start gap-2.5"
               >
                 <div class="grid size-7 shrink-0 place-items-center rounded-full bg-primary/10 text-primary">
@@ -1711,7 +2246,7 @@ watch(
                       {{ handoffNotice(part) }}
                     </summary>
                     <p class="mt-2 max-w-prose whitespace-normal break-words text-left">
-                      {{ locale === 'zh' && part.rule.scenarioZh ? part.rule.scenarioZh : part.rule.scenario }}
+                      {{ (locale === 'zh' || locale === 'zh-TW') && part.rule.scenarioZh ? part.rule.scenarioZh : part.rule.scenario }}
                     </p>
                   </details>
                   <span v-else-if="part.kind === 'handoff'">{{ handoffNotice(part) }}</span>
@@ -1772,7 +2307,7 @@ watch(
               </div>
             </div>
 
-            <div v-else class="flex items-start gap-2.5" :class="item.authorType === 'staff' ? 'flex-row-reverse' : ''">
+            <div v-else class="group/msg flex items-start gap-2.5" :class="item.authorType === 'staff' ? 'flex-row-reverse' : ''">
               <div
                 v-if="item.authorType === 'agent'"
                 class="grid size-7 shrink-0 place-items-center rounded-full bg-primary/10 text-primary"
@@ -1781,22 +2316,65 @@ watch(
               </div>
               <UserAvatar v-else :author="item.author || (item.authorType === 'customer' ? detail.customer : null)" :size="6" />
               <div class="min-w-0 max-w-[85%]">
-                <div
-                  class="w-fit max-w-full rounded-xl border border-border px-3.5 py-2.5 text-[13px] leading-relaxed"
-                  :class="
-                    item.authorType === 'staff'
-                      ? 'ml-auto rounded-tr-sm bg-primary/5'
-                      : item.authorType === 'agent'
-                        ? 'rounded-tl-sm bg-secondary/50'
-                        : 'rounded-tl-sm bg-card'
-                  "
-                >
-                  <WidgetEmbedParts
-                    :content="item.content"
-                    :plain-text="item.authorType !== 'agent'"
-                    @feedback="openFeedback($event)"
-                    @article="openArticle"
-                  />
+                <div class="flex items-center gap-1.5" :class="item.authorType === 'staff' ? 'flex-row-reverse' : ''">
+                  <div
+                    class="min-w-0 w-fit max-w-full rounded-xl border border-border px-3.5 py-2.5 text-[13px] leading-relaxed"
+                    :class="
+                      item.authorType === 'staff'
+                        ? 'rounded-tr-sm bg-primary/5'
+                        : item.authorType === 'agent'
+                          ? 'rounded-tl-sm bg-secondary/50'
+                          : 'rounded-tl-sm bg-card'
+                    "
+                  >
+                    <WidgetEmbedParts
+                      v-if="itemShowsTranslation(item)"
+                      :content="{ parts: item.translation!.translatedParts }"
+                      :plain-text="item.authorType !== 'agent'"
+                      @feedback="openFeedback($event)"
+                      @article="openArticle"
+                    />
+                    <WidgetEmbedParts
+                      v-else
+                      :content="item.content"
+                      :plain-text="item.authorType !== 'agent'"
+                      @feedback="openFeedback($event)"
+                      @article="openArticle"
+                    />
+                  </div>
+                  <DropdownMenu v-if="itemHasLanguageMenu(item) && !translatingItemIds.has(item.id)">
+                    <DropdownMenuTrigger as-child>
+                      <button
+                        type="button"
+                        class="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground/80 opacity-0 transition-opacity hover:bg-secondary hover:text-foreground focus-visible:opacity-100 group-hover/msg:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
+                        :aria-label="itemLangMenuText(item)"
+                        :title="itemLangMenuText(item)"
+                      >
+                        <Icon name="lucide:more-horizontal" size="14" />
+                      </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent :align="item.authorType === 'staff' ? 'end' : 'start'" class="min-w-[200px]">
+                      <DropdownMenuItem
+                        class="gap-2 text-xs"
+                        :data-fdl-action="itemHasWorkingVersion(item) ? undefined : 'inbox_message_translate'"
+                        :data-fdl-source="itemHasWorkingVersion(item) ? undefined : 'item'"
+                        @select="toggleItemLanguageQuick(item)"
+                      >
+                        <Icon name="lucide:languages" size="13" class="text-muted-foreground" />
+                        <span>{{ itemLangMenuText(item) }}</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <div class="flex items-center justify-between gap-2 px-2 py-1.5 text-xs">
+                        <span class="text-muted-foreground">{{ t('multilingual.inbox.autoTranslateIncoming') }}</span>
+                        <Switch
+                          data-fdl-action="inbox_auto_translate_incoming_toggle"
+                          data-fdl-source="item_menu"
+                          :model-value="memberPref.autoTranslateIncoming"
+                          @update:model-value="toggleAutoTranslateIncoming(Boolean($event))"
+                        />
+                      </div>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 </div>
                 <div
                   class="mt-1.5 flex items-center gap-1 px-0.5 text-[10px] text-muted-foreground"
@@ -1815,6 +2393,22 @@ watch(
                   </span>
                   <span aria-hidden="true">·</span>
                   <time class="shrink-0" :datetime="item.createdAt">{{ time(item.createdAt) }}</time>
+                  <template v-if="translatingItemIds.has(item.id)">
+                    <span aria-hidden="true">·</span>
+                    <Icon name="lucide:loader-2" size="10" class="animate-spin" />
+                    <span>{{ t('multilingual.inbox.translating') }}</span>
+                  </template>
+                  <template v-else-if="itemHasLanguageMenu(item)">
+                    <span aria-hidden="true">·</span>
+                    <button
+                      type="button"
+                      data-testid="inbox-msg-lang-label"
+                      class="inline-flex items-center gap-1 rounded text-muted-foreground transition-colors hover:text-foreground hover:underline"
+                      @click="toggleItemLanguageQuick(item)"
+                    >
+                      <span>{{ itemLangLabelText(item) }}</span>
+                    </button>
+                  </template>
                 </div>
               </div>
             </div>
@@ -1856,11 +2450,14 @@ watch(
           :delivery-mode="deliveryMode"
           :snoozed-time-label="date(detail.conversation.stateDueAt)"
           :takeover-pulse="takeoverPulse"
+          :customer-locale="effectiveCustomerLocale"
+          :working-locale="workingLocale"
+          :auto-translate-replies="memberPref.autoTranslateReplies"
           @update:reply-draft="replyDraft = $event"
           @update:note-draft="noteDraft = $event"
           @update:mode="activeComposerMode = $event"
           @update:delivery-mode="deliveryMode = $event"
-          @send-reply="command('reply')"
+          @send-reply="command('reply', $event ? { translationCache: $event } : {})"
           @send-note="sendInternalNote"
           @takeover="command('takeover')"
           @takeover-assignee="command('takeover_assignee')"
@@ -1868,6 +2465,7 @@ watch(
           @remove-image="draftImages[selected!]?.splice($event, 1)"
           @point-takeover="pointToTakeover"
           @pulse-end="takeoverPulse = false"
+          @toggle-auto-translate-replies="toggleAutoTranslateReplies"
         />
       </section>
 
@@ -1883,7 +2481,7 @@ watch(
       >
         <InboxCustomerDetails
           :customer="detail.customer"
-          :conversation="detail.conversation"
+          :conversation="detailConversationWithLocale!"
           :members="members"
           :current-user-id="currentUserId"
           :can-reassign="canReassign"
@@ -1911,7 +2509,7 @@ watch(
         <InboxCustomerDetails
           v-if="detail"
           :customer="detail.customer"
-          :conversation="detail.conversation"
+          :conversation="detailConversationWithLocale!"
           :members="members"
           :current-user-id="currentUserId"
           :can-reassign="canReassign"
