@@ -10,6 +10,7 @@ Web APIs and MCP tools call the same domain services. The adapters retain their 
 | Help Center | `help-center.ts`, `help-center-queries.ts` | Collection/article lifecycle, management reads and public visibility; both article detail adapters use `articleRecord` |
 | Changelogs | `changelogs.ts`, `changelog-queries.ts` | Editable content and published snapshots; shared management detail and status filters |
 | Portal settings | `portal-settings.ts` | Effective settings, organization permission checks, metadata preservation and cache invalidation |
+| Inbox | `inbox.ts`, `server/lib/inbox/*` | Conversation queues, read-only detail previews, sequence-paginated timeline items, staff replies, internal notes with member mentions, AI/assignee takeover, assignment, snooze/resume, priority and close transitions |
 
 ## Adapter responsibilities
 
@@ -36,6 +37,6 @@ Comment defaults are unchanged: the MCP detail preview contains the latest five 
 
 ## Regression coverage
 
-`tests/mcp.integration.test.ts` exercises the 36 tools against a real server and isolated database, with Web/MCP cross-checks for boards, feedback, comments, help articles and changelogs. Cases include owner/manager/contributor permissions, organization isolation, publication visibility, snapshots, null boards, merged-feedback counts, cursor filters, microsecond pagination and audit failure after commit. `tests/mcp.output.test.ts` checks output projection without a server.
+`tests/mcp.integration.test.ts` exercises the 47 tools against a real server and isolated database, with Web/MCP cross-checks for inbox conversations, boards, feedback, comments, help articles and changelogs. Cases include owner/manager/contributor permissions, organization isolation, publication visibility, snapshots, null boards, merged-feedback counts, cursor filters, microsecond pagination and audit failure after commit. `tests/mcp.output.test.ts` checks output projection without a server.
 
 See [MCP local validation](mcp.md#local-validation) for environment variables. Run the application's host-routing tests as well when consuming FeedLog as a layer.

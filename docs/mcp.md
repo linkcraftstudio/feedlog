@@ -1,6 +1,6 @@
 # MCP integration
 
-FeedLog exposes 36 tools through a remote HTTP MCP server. They cover portal settings, feedback, comments, duplicate feedback, help articles, and changelogs. Open **MCP** in organization settings for connection instructions, optional Skills installation, and connected applications.
+FeedLog exposes 47 tools through a remote HTTP MCP server. They cover portal settings, inbox conversations, feedback, comments, duplicate feedback, help articles, and changelogs. Open **MCP** in organization settings for connection instructions, optional Skills installation, and connected applications.
 
 ## Connect an application
 
@@ -43,6 +43,8 @@ Access tokens expire after 15 minutes. Refresh tokens use a 30-day rolling lifet
 | Help collections | `list_help_collections`, `create_help_collection`, `update_help_collection`, `delete_help_collection` |
 | Help articles | `list_help_articles`, `get_help_article`, `create_help_article`, `update_help_article`, `publish_help_article`, `unpublish_help_article`, `delete_help_article` |
 | Changelogs | `list_changelogs`, `get_changelog`, `create_changelog`, `update_changelog`, `publish_changelog`, `delete_changelog` |
+| Inbox conversations | `list_inbox_members`, `list_inbox_conversations`, `get_inbox_conversation`, `list_inbox_messages`, `list_inbox_mentions`, `update_inbox_conversation_priority`, `takeover_inbox_conversation`, `assign_inbox_conversation`, `update_inbox_conversation_status` |
+| Inbox replies and notes | `create_inbox_reply`, `create_inbox_note` |
 
 Use MCP `tools/list` for complete parameter definitions. Every tool except `list_organizations` requires `organization_id`. Parameters use snake_case; article, changelog, and feedback bodies use Markdown.
 
@@ -59,6 +61,8 @@ Writes return identifiers, status, and relevant links. Successful write audits a
 Editing a published help article immediately changes its content. Changelogs retain a separate published snapshot until explicitly published again. Public article reads check publication status, collection visibility, and the Help Center switch; they do not verify browser rendering or external network reachability.
 
 Article responses do not include `publicly_visible`. `publish_help_article` returns a `warnings` array: when Help Center is disabled, publication still succeeds with `status: "published"`, and a `HELP_CENTER_DISABLED` warning explains that readers cannot access the article. When Help Center is enabled, this warning is absent. Report warnings to the user before claiming public availability; enabling Help Center remains a separate portal-setting action. Use `get_portal_settings` to inspect the switch and the article's supported public read mode to check reader access, including collection visibility.
+
+Inbox conversation details include customer metadata (hiding email addresses for anonymous visitors), linked source feedback, and a preview of the latest five timeline items in descending order with `next_message_cursor`; continue reading earlier items via `list_inbox_messages` with `sort: "created_desc"`. Reading a conversation through MCP is strictly read-only and does not clear unread `@` mention indicators in the Web dashboard. Customer replies (`create_inbox_reply`) are visible to the customer, claim unassigned conversations, transition the status to `pending`, and schedule or immediately send email notifications; internal notes (`create_inbox_note`) are visible only to organization staff and only accept active inbox members in `mention_user_ids`. Take over AI-handled conversations before assigning them. Contributors can claim unassigned conversations or unassign themselves, while owners and managers can assign teammates or take over active teammate conversations (`from_assignee: true`). Supply `expected_last_seq` to guard against concurrent customer messages. Closed conversations are read-only until the customer sends a new message.
 
 ## Configuration and migrations
 
@@ -98,4 +102,4 @@ pnpm mcp:test
 
 For a host-routed installation, set `MCP_TEST_TENANT_HOST` to a dedicated organization host such as `mcp-regression.localhost:3000`. `MCP_TEST_URL` remains the authorization origin. The test creates that organization and sends Web requests with the tenant Host header.
 
-These tests exercise all 36 tools, OAuth, revocation, Web API reads and writes, permissions, public visibility, cursor precision and audit failure through real HTTP requests and the official SDK. The integration test is skipped when `MCP_TEST_URL` is unset; a skipped test is not a regression pass. Implementation boundaries are described in [Content services](content-services.md). Verify the specific applications and client versions you intend to support separately.
+These tests exercise all 47 tools, OAuth, revocation, Web API reads and writes, permissions, public visibility, cursor precision and audit failure through real HTTP requests and the official SDK. The integration test is skipped when `MCP_TEST_URL` is unset; a skipped test is not a regression pass. Implementation boundaries are described in [Content services](content-services.md). Verify the specific applications and client versions you intend to support separately.
