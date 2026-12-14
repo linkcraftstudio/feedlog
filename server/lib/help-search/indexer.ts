@@ -1,6 +1,6 @@
 import type { Pool } from 'pg'
 import { chunkHelpArticle } from './chunks'
-import { embedHelpTexts, HelpEmbeddingError, HELP_EMBEDDING_DIMENSIONS, HELP_EMBEDDING_MODEL, HELP_INDEX_VERSION } from './embedding'
+import { embedHelpTexts, HelpEmbeddingError, HELP_CANONICAL_EMBEDDING_MODEL, HELP_EMBEDDING_DIMENSIONS, HELP_INDEX_VERSION } from './embedding'
 
 export const HELP_MAX_ATTEMPTS = 5
 export const helpRetryDelay = (attempt: number) => Math.min(3600, 30 * 2 ** Math.max(0, attempt - 1))
@@ -83,7 +83,7 @@ export async function indexNextHelpArticle(pool: Pool, embed = embedHelpTexts, o
       await client.query("DELETE FROM content_chunk WHERE content_type='help_article' AND content_id=$1 AND org_id=$2", [job.ref_id, orgId])
       for (const [i, chunk] of localeChunks.entries()) {
         await client.query(`INSERT INTO content_chunk(content_type,content_id,locale,ordinal,org_id,generation_id,heading,body,model,index_version,embedding)
-          VALUES('help_article',$1,$2,$3,$4,$5,$6,$7,$8,$9,$10::vector(${HELP_EMBEDDING_DIMENSIONS}))`, [job.ref_id, chunk.locale, chunk.ordinal, orgId, job.id, chunk.heading, chunk.body, HELP_EMBEDDING_MODEL, HELP_INDEX_VERSION, JSON.stringify(vectors[i])])
+          VALUES('help_article',$1,$2,$3,$4,$5,$6,$7,$8,$9,$10::vector(${HELP_EMBEDDING_DIMENSIONS}))`, [job.ref_id, chunk.locale, chunk.ordinal, orgId, job.id, chunk.heading, chunk.body, HELP_CANONICAL_EMBEDDING_MODEL, HELP_INDEX_VERSION, JSON.stringify(vectors[i])])
       }
       await client.query("UPDATE scheduled_task SET status='done',result='indexed',schedule_at=clock_timestamp(),updated_at=clock_timestamp() WHERE id=$1", [job.id])
       await client.query('COMMIT')

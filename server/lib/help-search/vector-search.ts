@@ -1,5 +1,5 @@
 import type { Pool } from 'pg'
-import { embedHelpTexts, helpVectorsEnabled, HELP_EMBEDDING_MODEL, HELP_INDEX_VERSION } from './embedding'
+import { embedHelpTexts, helpVectorsEnabled, HELP_CANONICAL_EMBEDDING_MODEL, HELP_INDEX_VERSION } from './embedding'
 
 export interface HelpVectorHit {
   articleId: string
@@ -31,8 +31,8 @@ export async function searchHelpVectors(
   const from = `FROM content_chunk k JOIN scheduled_task j ON j.ref_id=k.content_id AND j.id=k.generation_id AND j.kind='help_index' AND j.status='done' AND j.result='indexed'
     JOIN help_article a ON a.id=k.content_id AND a.org_id=k.org_id
     JOIN help_collection c ON c.id=a.collection_id AND c.org_id=a.org_id`
-  const where = `WHERE k.org_id=$1 AND k.content_type='help_article' AND k.model=$2 AND k.index_version=$3 AND ${visibility}`
-  const ready = await pool.query(`SELECT 1 ${from} ${where} LIMIT 1`, [orgId, HELP_EMBEDDING_MODEL, HELP_INDEX_VERSION])
+  const where = `WHERE k.org_id=$1 AND k.content_type='help_article' AND regexp_replace(k.model, '^.*/', '')=$2 AND k.index_version=$3 AND ${visibility}`
+  const ready = await pool.query(`SELECT 1 ${from} ${where} LIMIT 1`, [orgId, HELP_CANONICAL_EMBEDDING_MODEL, HELP_INDEX_VERSION])
   if (!ready.rows.length) return []
   const [vector] = await embed([query], 2500)
 
@@ -43,7 +43,7 @@ export async function searchHelpVectors(
         k.body AS content,1-(k.embedding <=> $4::vector) AS score,
         row_number() OVER(PARTITION BY a.id ORDER BY k.embedding <=> $4::vector,k.ordinal) AS rn
       ${from} ${where}
-    ) SELECT * FROM candidates WHERE rn=1 ORDER BY score DESC,"articleId" LIMIT $5`, [orgId, HELP_EMBEDDING_MODEL, HELP_INDEX_VERSION, JSON.stringify(vector), limit])
+    ) SELECT * FROM candidates WHERE rn=1 ORDER BY score DESC,"articleId" LIMIT $5`, [orgId, HELP_CANONICAL_EMBEDDING_MODEL, HELP_INDEX_VERSION, JSON.stringify(vector), limit])
     return rows
   }
 
@@ -65,7 +65,7 @@ export async function searchHelpVectors(
     ${from}
     LEFT JOIN help_article_locale pref ON pref.article_id=a.id AND pref.locale=$6 AND pref.status='published'
     ${where}
-  ) SELECT * FROM candidates WHERE rn=1 ORDER BY score DESC,"articleId" LIMIT $5`, [orgId, HELP_EMBEDDING_MODEL, HELP_INDEX_VERSION, JSON.stringify(vector), limit, preferredLocale])
+  ) SELECT * FROM candidates WHERE rn=1 ORDER BY score DESC,"articleId" LIMIT $5`, [orgId, HELP_CANONICAL_EMBEDDING_MODEL, HELP_INDEX_VERSION, JSON.stringify(vector), limit, preferredLocale])
   return rows
 }
 

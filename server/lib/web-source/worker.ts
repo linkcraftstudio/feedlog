@@ -1,6 +1,6 @@
 import type { Pool } from 'pg'
 import { chunkHelpArticle } from '../help-search/chunks'
-import { embedHelpTexts, HelpEmbeddingError, HELP_EMBEDDING_MODEL } from '../help-search/embedding'
+import { embedHelpTexts, HelpEmbeddingError, HELP_CANONICAL_EMBEDDING_MODEL } from '../help-search/embedding'
 import { CrawlError, excludedWebSourcePath, fetchWebSourceUrl, withinWebSourceScope } from './fetch'
 import { webSourceRobotsAllows, loadWebSourceRobots } from './robots'
 import { blocksWebSourceIndexing } from './index-policy'
@@ -59,8 +59,8 @@ export async function runNextWebSourceTask(pool: Pool, options: WebSourceWorkerO
       && Number.isInteger(page.metadata.chunkCount) && page.metadata.chunkCount > 0 && typeof page.metadata.indexGeneration === 'string'
       && (await pool.query(`SELECT 1 FROM content_chunk WHERE content_type='web_page' AND content_id=$1 AND org_id=$2
         HAVING count(*)=$3::int AND min(ordinal)=0 AND max(ordinal)=$3::int-1
-          AND bool_and(model=$4 AND index_version=$5 AND generation_id::text=$6)`,
-      [page.id, page.org_id, page.metadata.chunkCount, HELP_EMBEDDING_MODEL, WEB_SOURCE_INDEX_VERSION, page.metadata.indexGeneration])).rows.length > 0
+          AND bool_and(regexp_replace(model, '^.*/', '')=$4 AND index_version=$5 AND generation_id::text=$6)`,
+      [page.id, page.org_id, page.metadata.chunkCount, HELP_CANONICAL_EMBEDDING_MODEL, WEB_SOURCE_INDEX_VERSION, page.metadata.indexGeneration])).rows.length > 0
     const conditional = compatible && page.metadata.fetchMode !== 'browser' && !page.metadata.externalData
     if (conditional && page.metadata.etag) headers['If-None-Match'] = page.metadata.etag
     if (conditional && page.metadata.lastModified) headers['If-Modified-Since'] = page.metadata.lastModified
@@ -88,7 +88,7 @@ export async function runNextWebSourceTask(pool: Pool, options: WebSourceWorkerO
       if (!unchanged) {
         await client.query("DELETE FROM content_chunk WHERE content_type='web_page' AND content_id=$1 AND org_id=$2", [page.id, page.org_id])
         for (const [i, chunk] of chunks.entries()) await client.query(`INSERT INTO content_chunk(content_type,content_id,ordinal,org_id,generation_id,heading,body,model,index_version,embedding)
-          VALUES('web_page',$1,$2,$3,$4,$5,$6,$7,$8,$9::vector)`, [page.id, i, page.org_id, job.id, chunk.heading, chunk.body, HELP_EMBEDDING_MODEL, WEB_SOURCE_INDEX_VERSION, JSON.stringify(vectors[i])])
+          VALUES('web_page',$1,$2,$3,$4,$5,$6,$7,$8,$9::vector)`, [page.id, i, page.org_id, job.id, chunk.heading, chunk.body, HELP_CANONICAL_EMBEDDING_MODEL, WEB_SOURCE_INDEX_VERSION, JSON.stringify(vectors[i])])
         await client.query(`UPDATE ai_training_web_page SET metadata=(metadata-'error'-'errorStage')||$2::jsonb,
           indexed_at=clock_timestamp(),updated_at=clock_timestamp() WHERE id=$1`, [page.id, JSON.stringify({
           title: content!.title, language: content!.language, content: prepared!.content, summary: prepared!.summary, keywords: prepared!.keywords,

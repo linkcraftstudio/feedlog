@@ -1,5 +1,5 @@
 import type { Pool } from 'pg'
-import { embedHelpTexts, HELP_EMBEDDING_MODEL } from '../help-search/embedding'
+import { embedHelpTexts, HELP_CANONICAL_EMBEDDING_MODEL } from '../help-search/embedding'
 import { WEB_SOURCE_INDEX_VERSION } from './prepare'
 import { fuseHelpResults } from '../help-search/vector-search'
 import { splitHelpQuery } from '../../utils/help-search'
@@ -118,17 +118,17 @@ async function rankWebPages(pool: Pick<Pool, 'query'>, orgId: string, query: str
   const duplicateScope = `d.website_id,coalesce(nullif(lower(d.metadata->>'language'),''),d.id::text),k.heading,k.body`
   const representative = `(d.url ~ '^https?://[^/?#]+/?$') DESC,d.id,k.ordinal`
   let semantic: WebChunkHit[] = []
-  const ready = await pool.query(`SELECT 1 ${eligible} AND k.model=$2 AND k.index_version=$3 LIMIT 1`, [orgId, HELP_EMBEDDING_MODEL, WEB_SOURCE_INDEX_VERSION])
+  const ready = await pool.query(`SELECT 1 ${eligible} AND regexp_replace(k.model, '^.*/', '')=$2 AND k.index_version=$3 LIMIT 1`, [orgId, HELP_CANONICAL_EMBEDDING_MODEL, WEB_SOURCE_INDEX_VERSION])
   if (ready.rows.length) {
     try {
       const [vector] = await embed([query], 2500)
       const result = await pool.query<WebChunkHit>(`WITH candidates AS (
         SELECT ${fields},k.embedding <=> $4::vector AS distance,
           row_number() OVER(PARTITION BY ${duplicateScope} ORDER BY k.embedding <=> $4::vector,${representative}) AS duplicate_rank
-        ${eligible} AND k.model=$2 AND k.index_version=$3
+        ${eligible} AND regexp_replace(k.model, '^.*/', '')=$2 AND k.index_version=$3
       ), page_candidates AS (
         SELECT *,row_number() OVER(PARTITION BY id ORDER BY distance,ordinal) AS page_rank FROM candidates WHERE duplicate_rank=1
-      ) SELECT * FROM page_candidates WHERE page_rank<=3 ORDER BY distance,id,ordinal LIMIT 24`, [orgId, HELP_EMBEDDING_MODEL, WEB_SOURCE_INDEX_VERSION, JSON.stringify(vector)])
+      ) SELECT * FROM page_candidates WHERE page_rank<=3 ORDER BY distance,id,ordinal LIMIT 24`, [orgId, HELP_CANONICAL_EMBEDDING_MODEL, WEB_SOURCE_INDEX_VERSION, JSON.stringify(vector)])
       semantic = result.rows
     } catch {
       options.signal?.throwIfAborted()
