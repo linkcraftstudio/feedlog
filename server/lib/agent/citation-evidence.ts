@@ -149,6 +149,28 @@ export function keepVerifiedHelpReferences(parts: Part[], verifiedIds: ReadonlyS
   })
 }
 
+function trimTrailingUrlPunctuation(value: string, includeMarkdown = false) {
+  let end = value.length
+  while (end > 0) {
+    const ch = value[end - 1]!
+    if (/[.,;!?:]/.test(ch) || (includeMarkdown && (ch === '*' || ch === '~'))) {
+      end--
+      continue
+    }
+    if (ch === ')') {
+      const slice = value.slice(0, end)
+      const opens = (slice.match(/\(/g) ?? []).length
+      const closes = (slice.match(/\)/g) ?? []).length
+      if (closes > opens) {
+        end--
+        continue
+      }
+    }
+    break
+  }
+  return { url: value.slice(0, end), trailing: value.slice(end) }
+}
+
 export function removeUnverifiedAnswerLinks(
   answer: string,
   candidates: CitationCandidate[],
@@ -173,6 +195,11 @@ export function removeUnverifiedAnswerLinks(
       if (url.pathname.startsWith('/help/')) helpUrls.set(url.pathname, url.href)
     }
     for (const match of candidate.content.matchAll(/\]\(([^\s)]+)\)/g)) add(match[1]!, candidate.url)
+    for (const match of candidate.content.matchAll(/<(https?:\/\/[^\s<>]+)>/g)) add(match[1]!)
+    for (const match of candidate.content.matchAll(/https?:\/\/[^\s<>[\]"`'，。；！？]+/g)) {
+      add(trimTrailingUrlPunctuation(match[0], false).url)
+      add(trimTrailingUrlPunctuation(match[0], true).url)
+    }
   }
   const checked = (value: string) => {
     try { const url = new URL(value); return helpUrls.get(url.pathname) ?? (approved.has(url.href) ? url.href : undefined) } catch { return undefined }
@@ -188,8 +215,11 @@ export function removeUnverifiedAnswerLinks(
     const target = checked(value)
     return target ? `<${target}>` : ''
   })
-  return angled.replace(/https?:\/\/[^\s<>[\]()"，。；！？]+/g, value => {
-    const punctuation = value.match(/[.,;!?:]+$/)?.[0] ?? ''
-    return (checked(punctuation ? value.slice(0, -punctuation.length) : value) ?? '') + punctuation
+  return angled.replace(/https?:\/\/[^\s<>[\]()"'`，。；！？]+/g, value => {
+    const base = trimTrailingUrlPunctuation(value, false)
+    const direct = checked(base.url)
+    if (direct) return direct + base.trailing
+    const wrapped = trimTrailingUrlPunctuation(value, true)
+    return (checked(wrapped.url) ?? '') + wrapped.trailing
   })
 }

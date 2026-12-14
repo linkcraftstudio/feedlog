@@ -98,6 +98,38 @@ test('verified Help Center links keep their own origin in Markdown and bare URLs
   assert.equal(removeUnverifiedAnswerLinks('See <https://unverified.example.com/claim>.', [source], new Set()), 'See .')
   assert.equal(removeUnverifiedAnswerLinks('Manage: https://product.example.com/subscriptions', [], new Set(), ['https://product.example.com/subscriptions']),
     'Manage: https://product.example.com/subscriptions', 'an actually read public navigation page does not need a factual citation card')
+  const bareUrlSource = {
+    id: 'bare',
+    title: 'How to generate a floor plan',
+    url: 'https://help.example.com/help/fp1-generate',
+    content: '1. Open the Designer at https://product.example.com/designer.\n2. Manage billing (https://product.example.com/settings/billing).',
+  }
+  assert.equal(
+    removeUnverifiedAnswerLinks('1. Open: https://product.example.com/designer\n2. Or visit [Billing](https://product.example.com/settings/billing).', [bareUrlSource], new Set(['bare'])),
+    '1. Open: https://product.example.com/designer\n2. Or visit [Billing](https://product.example.com/settings/billing).',
+    'bare URLs inside verified Help Center article bodies remain allowed in both bare and Markdown form',
+  )
+  const markdownWrappedSource = {
+    id: 'wrapped',
+    title: 'Wrapped URLs',
+    url: 'https://help.example.com/help/w1-wrapped',
+    content: 'Visit **https://product.example.com/subscriptions**, `https://product.example.com/cli`, or https://product.example.com/~team.',
+  }
+  assert.equal(
+    removeUnverifiedAnswerLinks(
+      'Go to **https://product.example.com/subscriptions**, **https://product.example.com/subscriptions**., *https://product.example.com/subscriptions*, ~~https://product.example.com/subscriptions~~, `https://product.example.com/cli`, or https://product.example.com/~team.',
+      [markdownWrappedSource],
+      new Set(['wrapped']),
+    ),
+    'Go to **https://product.example.com/subscriptions**, **https://product.example.com/subscriptions**., *https://product.example.com/subscriptions*, ~~https://product.example.com/subscriptions~~, `https://product.example.com/cli`, or https://product.example.com/~team.',
+    'verified bare URLs wrapped in bold, italic, strikethrough, or backticks remain intact',
+  )
+  const sanitizedUnverified = removeUnverifiedAnswerLinks(
+    'Try **https://unverified.example.com/secret** and `https://unverified.example.com/cli`.',
+    [markdownWrappedSource],
+    new Set(['wrapped']),
+  )
+  assert.equal(sanitizedUnverified.includes('unverified.example.com'), false)
 })
 
 test('citation selection stays small and its model budget is independent of the main Agent', () => {
