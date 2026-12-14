@@ -23,5 +23,37 @@ test('new database fields do not automatically become MCP write result fields', 
   assert.deepEqual(writeResult({ id: 'article-id', content: 'Long body', tsv: 'Search index', futurePrivateField: 'private', warnings: [{ code: 'HELP_CENTER_DISABLED' }] }, 'help_article'), {
     id: 'article-id', warnings: [{ code: 'HELP_CENTER_DISABLED' }],
   })
+  assert.deepEqual(writeResult({
+    organization_id: 'org-1', id: 'conv-1', status: 'pending', priority: 'high', takeoverPending: false,
+    lastSeq: 4, customerReadSeq: 2, unread: true, internalSecret: 'hidden',
+  }, 'inbox_conversation'), {
+    organization_id: 'org-1', id: 'conv-1', status: 'pending', priority: 'high', takeoverPending: false, lastSeq: 4,
+  })
+  assert.deepEqual(writeResult({
+    organization_id: 'org-1', id: 'cmd:1', conversationId: 'conv-1', seq: 5, authorType: 'staff',
+    content: { parts: [{ type: 'text', text: 'Hello' }] }, conversationStatus: 'pending', requestHash: 'secret-hash',
+  }, 'inbox_message'), {
+    organization_id: 'org-1', id: 'cmd:1', conversationId: 'conv-1', seq: 5, authorType: 'staff',
+    content: { parts: [{ type: 'text', text: 'Hello' }] }, conversationStatus: 'pending',
+  })
   assert.deepEqual(toolRecord({ metadata: 'Free-form value' }), { metadata: 'Free-form value' })
+})
+
+test('MCP inbox timeline projection converts nested part keys and avatar paths', () => {
+  const projected = toolRecord({
+    id: 'note:1',
+    conversationId: 'conv-1',
+    authorType: 'internal_note',
+    author: { id: 'u-1', name: 'Alice', image: '/api/files/alice.png', isAnonymous: false },
+    content: { parts: [{ type: 'text', text: 'Check @Bob', mentions: [{ userId: 'u-2', name: 'Bob' }] }] },
+    createdAt: new Date('2026-02-01T10:00:00Z'),
+  }, 'https://portal.example.com')
+  assert.deepEqual(projected, {
+    id: 'note:1',
+    conversation_id: 'conv-1',
+    author_type: 'internal_note',
+    author: { id: 'u-1', name: 'Alice', image: 'https://portal.example.com/api/files/alice.png', is_anonymous: false },
+    content: { parts: [{ type: 'text', text: 'Check @Bob', mentions: [{ user_id: 'u-2', name: 'Bob' }] }] },
+    created_at: '2026-02-01T10:00:00.000Z',
+  })
 })
