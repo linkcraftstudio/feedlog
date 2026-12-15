@@ -16,11 +16,12 @@ function initialize(connectionString: string, worker = false) {
   // Business transactions reserve tool effects in Memory. Separate pools avoid
   // waiting for a connection already held by those same transactions.
   const memoryPool = new Pool({ ...options, max: worker ? 1 : 2 })
+  const memoryStore = new BoundedMemoryPG(memoryPool)
   const storage = new MastraCompositeStore({ id: 'feedlog-agent', disableInit: true, domains: {
-    memory: new BoundedMemoryPG(memoryPool), threadState: false,
+    memory: memoryStore, threadState: false,
   } })
   const memory = new Memory({ storage, options: { lastMessages: false, generateTitle: false, semanticRecall: false, workingMemory: { enabled: false } } })
-  return { pool, memory, publishInboxEvent: undefined as ((input: InboxEvent) => void) | undefined, close: async () => { await memory.settled(); await Promise.all([pool.end(), memoryPool.end()]) } }
+  return { pool, memory, memoryStore, publishInboxEvent: undefined as ((input: InboxEvent) => void) | undefined, close: async () => { await memory.settled(); await Promise.all([pool.end(), memoryPool.end()]) } }
 }
 export type AgentRuntime = ReturnType<typeof initialize>
 let nodeRuntime: AgentRuntime | undefined
@@ -112,7 +113,12 @@ export async function appendItem(client: PoolClient, input: {
 export function publicItem(item: Record<string, unknown>) {
   if (item.author_type === 'internal_note') return null
   if (item.author_type === 'system') {
-    const part = (item.content as Content).parts.find(part => part.type === 'system_event')
+    const content = item.content as Content
+    const contactCollect = content.parts.find(part => part.type === 'contact_collect')
+    if (contactCollect) {
+      return { id: item.id, seq: Number(item.seq), authorType: 'system' as const, notice: 'contact_collect' as const, content, context: null, agentRunId: null, createdAt: item.created_at }
+    }
+    const part = content.parts.find(part => part.type === 'system_event')
     if (!part || part.type !== 'system_event' || part.kind !== 'handoff' || isSystemHandoffReason(part.reason)) return null
     const noticeKind = handoffNotice(part.reason, part.rule?.id)
     const text = part.customerNotice ?? HANDOFF_NOTICES[noticeKind]

@@ -115,14 +115,37 @@ export async function streamAgentReply(event: H3Event, actor: Actor, options: { 
       return usageWrite
     }
     let handoffUnavailable = false
+    let handoffCompleted = false
     let pauseCode: string | null = null
     let prepared: Awaited<ReturnType<typeof prepareAgent>> | undefined
+    const announceStoppedRun = async () => {
+      const current = await readStoppedRun(runtime, id, actor.orgId, run.id)
+      if (!current) { await send('superseded', { runId: run.id }); return }
+      const noticePart = current.content?.parts.find(part => part.type === 'system_event' && ['handoff', 'takeover'].includes(part.kind))
+      const notice = noticePart?.type === 'system_event' ? noticePart : undefined
+      const reason = notice?.reason ?? 'ai_error'
+      // Customers are told only that the AI is unavailable, never why (e.g. the workspace's quota).
+      if (current && current.status !== 'ai_handling') {
+        await send(current.status === 'closed' ? 'closed' : 'handoff', { runId: run.id, noticeItemId: notice?.kind === 'handoff' ? current.notice_id ?? undefined : undefined, lastSeq: Number(current.last_seq), handling: handling(current.status), ...(isSystemHandoffReason(reason) ? { reason: 'ai_error' } : notice?.kind === 'handoff' ? { handoffNotice: handoffNotice(reason, notice.rule?.id), customerNotice: notice.customerNotice } : {}) })
+      }
+      if (current?.status === 'ai_handling') await send('handoff_unavailable', { runId: run.id })
+      await requestSchedule(event)
+    }
     try {
       await send('run', { runId: run.id, itemId: replyId, run: publicRun(run) })
       if (!aiConfigured) throw new Error('AI unavailable')
       pauseCode = await aiPauseCode({ orgId: actor.orgId, conversationId: id })
       if (pauseCode) throw new Error(`AI paused: ${pauseCode}`)
-      prepared = await prepareAgent(event, actor, id, run, item, signal, () => {}, unavailable => { handoffUnavailable = !!unavailable; controller.abort() }, recordUsage, preparedMessage, () => controller.abort())
+      prepared = await prepareAgent(event, actor, id, run, item, signal, () => {}, unavailable => {
+        if (unavailable) {
+          handoffUnavailable = true
+          controller.abort()
+          return
+        }
+        handoffCompleted = true
+        stopWatching()
+        void send('reset', { runId: run.id })
+      }, recordUsage, preparedMessage, () => controller.abort())
       agentTiming('prepared', { runId: run.id, elapsedMs: Math.round(performance.now() - started) })
       let firstText = true
       let failed = false
@@ -131,12 +154,12 @@ export async function streamAgentReply(event: H3Event, actor: Actor, options: { 
       const modelSignal = AbortSignal.any([signal, modelController.signal])
       const output = await prepared.agent.stream([prepared.input], {
         runId: run.id, memory: { thread: id, resource: prepared.resourceId, options: { lastMessages: prepared.historySize } },
-        maxSteps: resolveAgentMaxSteps(process.env.AGENT_MAX_STEPS), toolCallConcurrency: 1, abortSignal: modelSignal, onError: error => { failed = true; executionError = error }, onAbort: () => { failed = true },
+        maxSteps: resolveAgentMaxSteps(process.env.AGENT_MAX_STEPS), stopWhen: () => handoffCompleted, toolCallConcurrency: 1, abortSignal: modelSignal, onError: error => { failed = true; executionError = error }, onAbort: () => { failed = true },
         onStepFinish: step => { agentTiming('model_step', { runId: run.id, elapsedMs: Math.round(performance.now() - started) }); return recordUsage(step.usage) },
       })
       const gate = handoffTextGate()
       const writeText = async (delta: string) => {
-        if (!delta) return
+        if (!delta || handoffCompleted) return
         if (firstText) { firstText = false; agentTiming('first_answer', { runId: run.id, elapsedMs: Math.round(performance.now() - started) }) }
         await answerProgress(delta)
         await send('text', { runId: run.id, itemId: replyId, delta })
@@ -153,6 +176,13 @@ export async function streamAgentReply(event: H3Event, actor: Actor, options: { 
         throw error
       })
       await writeText(gate.finish())
+      if (handoffCompleted) {
+        await runtime.memory.settled()
+        await usageWrite.catch(() => {})
+        agentTiming('run_handoff', { runId: run.id, elapsedMs: Math.round(performance.now() - started) })
+        await announceStoppedRun()
+        return
+      }
       if (failed || signal.aborted) throw executionError ?? new Error('Model execution did not complete')
       const finalizeStarted = performance.now()
       await runtime.memory.settled()
@@ -219,17 +249,7 @@ export async function streamAgentReply(event: H3Event, actor: Actor, options: { 
           await send('handoff_unavailable', { runId: run.id })
           return
         }
-        const current = await readStoppedRun(runtime, id, actor.orgId, run.id)
-        if (!current) { await send('superseded', { runId: run.id }); return }
-        const noticePart = current.content?.parts.find(part => part.type === 'system_event' && ['handoff', 'takeover'].includes(part.kind))
-        const notice = noticePart?.type === 'system_event' ? noticePart : undefined
-        const reason = notice?.reason ?? 'ai_error'
-        // Customers are told only that the AI is unavailable, never why (e.g. the workspace's quota).
-        if (current && current.status !== 'ai_handling') {
-          await send(current.status === 'closed' ? 'closed' : 'handoff', { runId: run.id, noticeItemId: notice?.kind === 'handoff' ? current.notice_id ?? undefined : undefined, lastSeq: Number(current.last_seq), handling: handling(current.status), ...(isSystemHandoffReason(reason) ? { reason: 'ai_error' } : notice?.kind === 'handoff' ? { handoffNotice: handoffNotice(reason, notice.rule?.id), customerNotice: notice.customerNotice } : {}) })
-        }
-        if (current?.status === 'ai_handling') await send('handoff_unavailable', { runId: run.id })
-        await requestSchedule(event)
+        await announceStoppedRun()
         // A closed conversation may already have reopened. Never let the old run
         // announce a handoff or append a reply into that new round.
       } catch { await send('error', { runId: run.id, code: 'storage_unavailable', message: 'Connection interrupted. Please retry with the same message.' }) }

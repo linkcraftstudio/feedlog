@@ -29,6 +29,9 @@ export async function scheduleReplyEmail(client: PoolClient, conversationId: str
     FROM conversation_item i JOIN conversation c ON c.id=i.conversation_id
     JOIN "user" u ON u.id=c.user_id
     WHERE i.id=$2 AND i.conversation_id=$3 AND i.author_type='staff'
-      AND NOT coalesce(u.is_anonymous,false) AND nullif(btrim(u.email),'') IS NOT NULL
+      AND (
+        (NOT coalesce(u.is_anonymous,false) AND nullif(btrim(u.email),'') IS NOT NULL)
+        OR (coalesce(u.is_anonymous,false) AND nullif(btrim(c.metadata->'contact'->>'email'),'') IS NOT NULL)
+      )
     ON CONFLICT (item_id) WHERE kind='inbox_email' DO NOTHING`, [uuidv7(), itemId, conversationId, immediate])
 }

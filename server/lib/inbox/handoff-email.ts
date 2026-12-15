@@ -64,7 +64,7 @@ export async function deliverHandoffEmail(runtime: InboxRuntime, task: HandoffEm
   if (owned.attempts > 3) { await finish('done', 'failed'); return }
   try {
     if (resolveEmailProvider().name === 'console') throw new Error('Email provider unavailable')
-    const { rows: [conversation] } = await runtime.pool.query(`SELECT c.id,c.org_id,o.name,o.slug,o.metadata AS org_metadata,u.name AS customer_name,u.email AS customer_email,u.is_anonymous,i.seq AS handoff_seq,i.content AS handoff_content
+    const { rows: [conversation] } = await runtime.pool.query(`SELECT c.id,c.org_id,o.name,o.slug,o.metadata AS org_metadata,u.name AS customer_name,u.email AS customer_email,u.is_anonymous,nullif(btrim(c.metadata->'contact'->>'email'),'') AS contact_email,i.seq AS handoff_seq,i.content AS handoff_content
       FROM agent_run r JOIN conversation c ON c.id=r.conversation_id JOIN organization o ON o.id=c.org_id
       JOIN "user" u ON u.id=c.user_id
       JOIN conversation_item i ON i.id='handoff:' || r.id::text AND i.conversation_id=c.id
@@ -97,7 +97,7 @@ export async function deliverHandoffEmail(runtime: InboxRuntime, task: HandoffEm
       if (!noticeMeta.unavailable && baseSummary) summariesByLocale[orgDefaultLocale] = baseSummary
       context = {
         customerName: conversation.is_anonymous ? getEmailCopy(orgDefaultLocale).handoff.visitorName : (conversation.customer_name?.trim() || getEmailCopy(orgDefaultLocale).handoff.customerFallbackName).slice(0, 100),
-        customerEmail: conversation.is_anonymous ? undefined : conversation.customer_email,
+        customerEmail: conversation.is_anonymous ? (conversation.contact_email || undefined) : conversation.customer_email,
         reason: localizedHandoffReason(noticeMeta, orgDefaultLocale),
         summary: baseSummary,
         lastMessage: (last?.content.parts.filter(part => part.type === 'text').map(part => part.text).join('\n') || '').slice(0, 1200),

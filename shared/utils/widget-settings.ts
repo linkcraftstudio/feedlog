@@ -9,6 +9,13 @@ import {
   WIDGET_BUILTIN_RULE_IDS,
   type WidgetCustomRule,
 } from '../constants/widget-rules'
+import {
+  AGENT_NAME_MAX_LENGTH,
+  AGENT_WELCOME_MESSAGE_MAX_LENGTH,
+  sanitizeLocalizedTextMap,
+  type AgentCustomInstruction,
+  type LocalizedTextMap,
+} from '../constants/agent-settings'
 
 // Resolves an organization_widget row (or its absence) into the shape the admin
 // UI renders and the AI prompt consumes. No row = all defaults (lazy creation).
@@ -20,6 +27,12 @@ export interface WidgetConfigRow {
   customRules: WidgetCustomRule[]
   conversationRetentionDays: number
   launcherConfig: WidgetLauncherConfig
+}
+
+export interface AgentSettingsInput {
+  agentName?: LocalizedTextMap | null
+  welcomeMessage?: LocalizedTextMap | null
+  customInstructions?: AgentCustomInstruction[] | null
 }
 
 // Both wordings travel to the client: the admin page shows whichever matches
@@ -41,6 +54,10 @@ export interface ResolvedWidgetSettings {
     custom: WidgetCustomRule[]
   }
   enabledCount: number
+  agentName: LocalizedTextMap
+  welcomeMessage: LocalizedTextMap
+  customInstructions: AgentCustomInstruction[]
+  enabledInstructionCount: number
 }
 
 export function countEnabledRules(disabledBuiltins: string[], customRules: WidgetCustomRule[]): number {
@@ -49,11 +66,17 @@ export function countEnabledRules(disabledBuiltins: string[], customRules: Widge
   return builtinsOn + customOn
 }
 
-export function resolveWidgetSettings(row: WidgetConfigRow | undefined | null): ResolvedWidgetSettings {
+export function resolveWidgetSettings(
+  row: WidgetConfigRow | undefined | null,
+  agent?: AgentSettingsInput | null,
+): ResolvedWidgetSettings {
   const enabled = row?.enabled ?? true
   const supportEmail = row?.supportEmail ?? null
   const disabledBuiltins = row?.disabledBuiltins ?? []
   const customRules = row?.customRules ?? []
+  const agentName = sanitizeLocalizedTextMap(agent?.agentName, AGENT_NAME_MAX_LENGTH)
+  const welcomeMessage = sanitizeLocalizedTextMap(agent?.welcomeMessage, AGENT_WELCOME_MESSAGE_MAX_LENGTH)
+  const customInstructions = Array.isArray(agent?.customInstructions) ? agent.customInstructions : []
 
   const builtins: ResolvedBuiltinRule[] = WIDGET_BUILTIN_RULES.map(r => ({
     id: r.id,
@@ -69,6 +92,10 @@ export function resolveWidgetSettings(row: WidgetConfigRow | undefined | null): 
     launcherConfig: { ...WIDGET_LAUNCHER_CONFIG_DEFAULT, ...row?.launcherConfig },
     rules: { builtins, custom: customRules },
     enabledCount: countEnabledRules(disabledBuiltins, customRules),
+    agentName,
+    welcomeMessage,
+    customInstructions,
+    enabledInstructionCount: customInstructions.filter(item => item.enabled).length,
   }
 }
 

@@ -167,7 +167,7 @@ test('AI visibility is independent of publishing and public module, with no inte
     assert.deepEqual(refreshed.articles.map(article => article.id).sort(), ids.slice(0, 2).sort())
     const prompt = renderAgentSystemPrompt(refreshed)
     assert.match(prompt, /Start with `search_knowledge_base`/)
-    assert.match(prompt, /## Article Catalog/)
+    assert.match(prompt, /\*\*Article Catalog\*\*/)
     assert.ok(refreshed.articles.some(article => article.description?.includes('Internal')))
     assert.equal((await tools.resultParts()).length, 0)
   } finally { await f.cleanup() }
@@ -363,7 +363,7 @@ test('handoff recovers write, task and receipt-refresh failures without customer
           const query = client.query
           const release = client.release
           client.query = ((text: string, ...args: any[]) => {
-            if ((failure === 'transition' && !failures && text.startsWith("UPDATE conversation SET status='open'"))
+            if ((failure === 'transition' && !failures && /^UPDATE\s+conversation\s+SET\s+status='open'/i.test(text))
               || (failure === 'task' && text.startsWith('INSERT INTO scheduled_task') && !text.includes("'inbox_handoff_email'"))) {
               failures++
               return (query as any).call(client, 'SELECT 1/0')

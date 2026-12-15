@@ -39,6 +39,7 @@ export interface InboxCustomer {
   image: string | null
   isAnonymous: boolean
   email?: string | null
+  contactEmail?: string | null
 }
 
 export interface InboxItemTranslation {

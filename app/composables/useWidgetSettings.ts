@@ -1,8 +1,15 @@
 import type { ResolvedWidgetSettings } from '#layers/feedlog/shared/utils/widget-settings'
 import type { WidgetCustomRule } from '#layers/feedlog/shared/constants/widget-rules'
+import type { LocaleCode } from '#layers/feedlog/shared/constants/locales'
 import type { UpdateWidgetSettingsInput } from '#layers/feedlog/shared/schemas/widget'
 
-export type WidgetSettingsResponse = ResolvedWidgetSettings & { baseUrl: string }
+export type WidgetSettingsResponse = ResolvedWidgetSettings & {
+  baseUrl: string
+  multilingual: {
+    defaultLocale: LocaleCode
+    supportedLocales: LocaleCode[]
+  }
+}
 
 export type WidgetSettingsPatch = UpdateWidgetSettingsInput
 

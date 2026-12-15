@@ -34,6 +34,13 @@ export const postUnread = pgTable('post_unread', {
   primaryKey({ columns: [t.postId, t.userId] }),
 ])
 
+export interface ConversationMetadata {
+  contact?: {
+    email: string
+    updatedAt: string
+  }
+}
+
 // One widget chat thread, visible only to the visitor who started it. Created
 // lazily with its first message, so a row here always has at least one.
 export const conversation = pgTable('conversation', {
@@ -47,6 +54,7 @@ export const conversation = pgTable('conversation', {
   // NULL = never reached a terminal reply; the list falls back to the first message.
   title: varchar({ length: 200 }),
   previewText: text('preview_text'),
+  metadata: jsonb('metadata').$type<ConversationMetadata>().notNull().default({}),
   lastMessageAt: timestamp('last_message_at', { withTimezone: true }).notNull().defaultNow(),
   // NULL on pre-collaboration rows; list queries fall back to last_message_at via COALESCE.
   staffActivityAt: timestamp('staff_activity_at', { withTimezone: true }),

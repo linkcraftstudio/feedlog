@@ -79,7 +79,7 @@ export async function listConversations(
     } else if (effectiveQueue === 'unassigned') {
       conditions.push('c.assignee_user_id IS NULL')
       conditions.push(`c.status IN ('open','pending')`)
-    } else if (input.assignee !== 'anyone') {
+    } else if (input.assignee && input.assignee !== 'anyone') {
       if (input.assignee === 'unassigned') conditions.push('c.assignee_user_id IS NULL')
       else conditions.push(`c.assignee_user_id=${bind(input.assignee)}`)
     }
@@ -89,7 +89,7 @@ export async function listConversations(
     if (input.q) {
       const pattern = bind(`%${input.q.replace(/[\\%_]/g, '\\$&')}%`)
       conditions.push(
-        `(u.name ILIKE ${pattern} OR (NOT coalesce(u.is_anonymous,false) AND u.email ILIKE ${pattern}) OR c.title ILIKE ${pattern} OR EXISTS(SELECT 1 FROM conversation_item i,LATERAL jsonb_array_elements(i.content->'parts') p WHERE i.conversation_id=c.id AND p->>'type'='text' AND p->>'text' ILIKE ${pattern}))`,
+        `(u.name ILIKE ${pattern} OR (NOT coalesce(u.is_anonymous,false) AND u.email ILIKE ${pattern}) OR (coalesce(u.is_anonymous,false) AND nullif(btrim(c.metadata->'contact'->>'email'),'') ILIKE ${pattern}) OR c.title ILIKE ${pattern} OR EXISTS(SELECT 1 FROM conversation_item i,LATERAL jsonb_array_elements(i.content->'parts') p WHERE i.conversation_id=c.id AND p->>'type'='text' AND p->>'text' ILIKE ${pattern}))`,
       )
     }
   }
@@ -391,6 +391,9 @@ export async function readInbox(
         'SELECT id,name,image,locale,coalesce(is_anonymous,false) AS "isAnonymous",CASE WHEN is_anonymous IS TRUE THEN NULL ELSE email END AS email FROM "user" WHERE id=$1',
         [row.user_id],
       )
+      const contactEmail = customerRow?.isAnonymous && typeof row.metadata?.contact?.email === 'string' && row.metadata.contact.email.trim()
+        ? row.metadata.contact.email.trim()
+        : null
       const customer = customerRow
         ? {
             id: customerRow.id,
@@ -398,6 +401,7 @@ export async function readInbox(
             image: customerRow.image,
             isAnonymous: customerRow.isAnonymous,
             email: customerRow.email,
+            contactEmail,
           }
         : customerRow
       const ascending = requestedItemIds.length > 0 || page.afterSeq !== undefined

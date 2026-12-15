@@ -9,7 +9,8 @@ import { agentError, appendItem, transaction, type AgentRuntime } from '../agent
 import type { Content, FeedbackPart } from '../../../shared/agent/content'
 import type { BatchActionInput, StaffCommand, noteInput } from '../../../shared/inbox/schemas'
 import type { z } from 'zod'
-import { handoffCustomerNotice, type HandoffRule, type HandoffReason, type InboxStatus, type SystemEventPart } from '../../../shared/inbox/state'
+import { handoffCustomerNotice, isSystemHandoffReason, type HandoffRule, type HandoffReason, type InboxStatus, type SystemEventPart } from '../../../shared/inbox/state'
+import type { ConversationMetadata } from '../../db/schemas/widget'
 
 export type InboxRuntime = Pick<AgentRuntime, 'pool'> & Partial<Pick<AgentRuntime, 'publishInboxEvent'>>
 
@@ -37,6 +38,7 @@ export interface ConversationRow {
   staff_activity_at: Date | null
   waiting_since: Date | null
   preview_text: string | null
+  metadata?: ConversationMetadata | null
   created_at: Date
   unread: boolean
   has_unread_mention?: boolean
@@ -302,6 +304,20 @@ export async function handoffLocked(
     },
     { id },
   )
+  if (!isSystemHandoffReason(reason) && !row.metadata?.contact?.email?.trim()) {
+    const { rows: [customer] } = await client.query<{ is_anonymous: boolean | null }>(
+      'SELECT is_anonymous FROM "user" WHERE id=$1',
+      [row.user_id],
+    )
+    if (customer?.is_anonymous === true) {
+      await appendItem(client, {
+        id: `contact-collect:${runId}`,
+        conversationId: row.id,
+        author: 'system',
+        content: { parts: [{ type: 'contact_collect', field: 'email' }] },
+      })
+    }
+  }
   await emitConversationEvent(client, {
     orgId: row.org_id,
     conversationId: row.id,

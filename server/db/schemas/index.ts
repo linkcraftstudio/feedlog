@@ -39,7 +39,11 @@ export {
   conversation,
   message,
 } from './widget'
-export type { WidgetCustomRule } from './widget'
+export type { WidgetCustomRule, ConversationMetadata } from './widget'
+export {
+  organizationSetting,
+  organizationSettingRelations,
+} from './organization-setting'
 export {
   helpCollection,
   helpArticle,

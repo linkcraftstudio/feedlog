@@ -753,6 +753,7 @@ function openArticle(slug: string) {
 }
 
 function showSystemNotice(part: Content['parts'][number]) {
+  if (part.type === 'contact_collect') return true
   return (
     part.type === 'system_event' &&
     ((part.kind === 'handoff' && part.reason !== 'ai_error') ||
@@ -2237,10 +2238,32 @@ watch(
                 </div>
               </div>
               <template v-for="(part, index) in item.content.parts" :key="index">
-                <div
-                  v-if="part.type === 'system_event' && showSystemNotice(part)"
-                  class="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 py-1 text-center text-[11px] leading-relaxed text-muted-foreground"
-                >
+                <div v-if="part.type === 'contact_collect'" class="flex items-start gap-2.5" data-inbox-contact-collect>
+                  <div class="grid size-7 shrink-0 place-items-center rounded-full bg-primary/10 text-primary"><Icon name="lucide:mail" size="14" /></div>
+                  <div class="min-w-0 max-w-[85%]">
+                    <div class="w-fit max-w-md rounded-xl rounded-tl-sm border border-border bg-secondary/40 px-3.5 py-2.5 text-[13px] leading-relaxed">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <Icon :name="detail.customer.contactEmail ? 'lucide:mail-check' : 'lucide:mail'" size="14" class="text-muted-foreground shrink-0" />
+                        <span class="font-semibold text-xs text-foreground">
+                          {{ t(detail.customer.contactEmail ? 'inbox.contactCollect.submittedTitle' : 'inbox.contactCollect.waitingTitle') }}
+                        </span>
+                        <span class="rounded border border-border bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                          {{ t(detail.customer.contactEmail ? 'inbox.contactCollect.submittedBadge' : 'inbox.contactCollect.waitingBadge') }}
+                        </span>
+                      </div>
+                      <p v-if="detail.customer.contactEmail" class="mt-1.5 text-xs font-medium text-foreground break-all">
+                        {{ detail.customer.contactEmail }}
+                      </p>
+                      <p v-else class="mt-1 text-[11px] text-muted-foreground">
+                        {{ t('inbox.contactCollect.waitingDesc') }}
+                      </p>
+                    </div>
+                    <div class="mt-1.5 flex items-center gap-1 px-0.5 text-[10px] text-muted-foreground">
+                      <span class="font-semibold text-foreground dark:text-white">{{ t('inbox.contactCollect.systemAuthor') }}</span><span aria-hidden="true">·</span><time :datetime="item.createdAt">{{ time(item.createdAt) }}</time>
+                    </div>
+                  </div>
+                </div>
+                <div v-else-if="part.type === 'system_event' && showSystemNotice(part)" class="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 py-1 text-center text-[11px] leading-relaxed text-muted-foreground">
                   <details v-if="part.kind === 'handoff' && part.rule" class="min-w-0 max-w-full">
                     <summary class="cursor-pointer list-none underline decoration-dotted underline-offset-4">
                       {{ handoffNotice(part) }}

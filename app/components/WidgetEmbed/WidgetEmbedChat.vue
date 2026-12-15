@@ -10,13 +10,73 @@ import type { WidgetChatResume } from '#layers/feedlog/app/composables/useWidget
 
 
 const props = defineProps<{
-  productName: string; openId: string | null; resumeState?: WidgetChatResume | null
+  productName: string
+  agentName?: string | null
+  welcomeMessage?: string | null
+  openId: string | null
+  resumeState?: WidgetChatResume | null
 }>()
 const emit = defineEmits<{ authRequired: []; filed: []; replied: [id: string, lastSeq: number]; started: [id: string]; busy: [value: boolean]; stateChange: [state: WidgetChatResume] }>()
 const { t } = useI18n()
 const messageTime = useConversationTime()
-const messageAuthor = (item: Item) => item.authorType === 'customer' ? t('widget.messageYou') : item.authorType === 'agent' ? t('widget.messageAI') : item.author?.name ? t('widget.messageStaffNamed', { name: item.author.name }) : t('widget.messageStaff')
+const aiDisplayName = computed(() => props.agentName?.trim() || t('widget.messageAI'))
+const greetingText = computed(() => props.welcomeMessage?.trim() || t('widget.greeting', { product: props.productName }))
+const messageAuthor = (item: Item) => item.authorType === 'customer' ? t('widget.messageYou') : item.authorType === 'agent' ? aiDisplayName.value : item.author?.name ? t('widget.messageStaffNamed', { name: item.author.name }) : t('widget.messageStaff')
 const { user, widgetFetch, widgetRequest, ensureIdentity, imageMaxBytes } = inject(widgetEmbedKey)!
+const isAnonymousVisitor = computed(() => !user.value || user.value.isAnonymous === true)
+const contactEmail = ref<string | null>(null)
+const contactInput = ref('')
+const editingContact = ref(true)
+const savingContact = ref(false)
+const contactError = ref('')
+
+function syncContactEmail(email: string | null | undefined, resetEditing = false) {
+  const normalized = email?.trim() || null
+  const changed = normalized !== contactEmail.value
+  contactEmail.value = normalized
+  if (savingContact.value) return
+  if (!normalized) {
+    editingContact.value = true
+    return
+  }
+  if (resetEditing || !editingContact.value || changed) {
+    contactInput.value = normalized
+    editingContact.value = false
+  }
+}
+
+async function submitContactEmail() {
+  if (!conversationId.value || savingContact.value) return
+  const trimmed = contactInput.value.trim().toLowerCase()
+  if (!trimmed || trimmed.length > 320 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+    contactError.value = t('widget.contactCollect.invalidEmail')
+    return
+  }
+  contactError.value = ''
+  savingContact.value = true
+  try {
+    const res = await widgetFetch<{ contactEmail: string; updatedAt: string }>(
+      `${apiBase}/${conversationId.value}/contact`,
+      { method: 'POST', body: JSON.stringify({ email: trimmed }) },
+    )
+    contactEmail.value = res.contactEmail
+    contactInput.value = res.contactEmail
+    editingContact.value = false
+  }
+  catch (err) {
+    if ((err as { statusCode?: number })?.statusCode === 401) {
+      emit('authRequired')
+      return
+    }
+    const statusCode = (err as { statusCode?: number })?.statusCode
+    contactError.value = statusCode === 422
+      ? t('widget.contactCollect.invalidEmail')
+      : t('widget.contactCollect.saveFailed')
+  }
+  finally {
+    savingContact.value = false
+  }
+}
 const protocol = inject(widgetProtocolKey, null)
 const apiBase = '/api/widget/conversations'
 const conversationId = ref<string | null>(null)
@@ -227,6 +287,7 @@ async function loadHistory(older = false) {
   const data = await widgetFetch<Detail>(`${apiBase}/${id}/items${suffix}`, { signal: AbortSignal.timeout(10000) })
   if (current !== version) return
   handlingMode.value = data.conversation.handling ?? 'ai'
+  syncContactEmail(data.conversation.contactEmail, !older)
   if (handlingMode.value !== 'ai') transient.value = ''
   items.value = older ? [...data.items, ...items.value] : data.items
   const merged = new Map((older ? runs.value : []).map(run => [run.id, run]))
@@ -433,6 +494,10 @@ async function openConversation(id: string | null) {
   awaitingRun.value = false
   observedSeq.value = 0
   handlingMode.value = 'ai'
+  contactEmail.value = null
+  contactInput.value = ''
+  editingContact.value = true
+  contactError.value = ''
   if (!id) return
   loadingThread.value = true
   try { await loadHistory() } catch { failure.value = t('widget.loadFailed') }
@@ -471,6 +536,7 @@ onMounted(() => { polling = setInterval(async () => {
     for (const item of data.items) merged.set(item.id, item)
     items.value = [...merged.values()].sort((a, b) => a.seq - b.seq)
     handlingMode.value = data.conversation.handling ?? 'ai'
+    if (data.conversation.contactEmail !== undefined) syncContactEmail(data.conversation.contactEmail)
     if (handlingMode.value !== 'ai') transient.value = ''
     const runMap = new Map(runs.value.map(run => [run.id, run]))
     for (const run of data.runs) runMap.set(run.id, run)
@@ -512,15 +578,67 @@ async function closeArticle() {
   <div v-show="!articleSlug" ref="bodyEl" class="min-h-0 flex-1 overflow-y-auto overscroll-y-contain bg-background p-3.5 space-y-2.5 [overflow-wrap:anywhere]" @scroll="rememberScroll">
     <div v-if="loadingThread" class="grid place-items-center p-4"><Icon name="lucide:loader-2" size="20" class="animate-spin" /></div>
     <button v-if="nextBeforeSeq" class="block mx-auto text-xs text-primary" @click="loadHistory(true)">{{ t('widget.earlierMessages') }}</button>
-    <div v-if="!items.length && !loadingThread" class="max-w-[88%] rounded-lg border bg-card px-3 py-2.5 text-[13.5px]">{{ t('widget.greeting', { product: productName }) }}</div>
+    <div v-if="!items.length && !loadingThread" class="max-w-[88%] rounded-lg border bg-card px-3 py-2.5 text-[13.5px]">{{ greetingText }}</div>
     <template v-for="item in items" :key="item.id">
       <div v-if="item.notice === 'handoff'" class="flex justify-start" :data-message-id="item.id" data-author="system">
         <div class="min-w-0 max-w-[82%]">
           <div class="rounded-2xl rounded-bl-sm border border-border bg-card px-3 py-2.5 text-[13.5px] font-normal leading-normal" dir="auto" data-handoff-message>{{ item.customerNotice ?? t(`widget.conversationNotices.${item.handoffNotice ?? 'handoff'}`) }}</div>
           <div class="mt-1.5 flex min-w-0 items-center gap-1 px-1 text-[10px] text-muted-foreground" data-message-meta>
-            <span class="truncate font-semibold text-foreground dark:text-white">{{ t('widget.messageAI') }}</span>
+            <span class="truncate font-semibold text-foreground dark:text-white">{{ aiDisplayName }}</span>
             <span aria-hidden="true">·</span>
             <time class="shrink-0" :datetime="item.createdAt">{{ messageTime(item.createdAt) }}</time>
+          </div>
+        </div>
+      </div>
+      <div v-else-if="item.notice === 'contact_collect' && isAnonymousVisitor" class="flex justify-start" :data-message-id="item.id" data-author="system" data-contact-collect>
+        <div class="min-w-0 w-full max-w-[82%]">
+          <div class="rounded-2xl rounded-bl-sm border border-border bg-card px-3 py-2.5 space-y-2">
+            <p class="text-[12.5px] leading-snug text-foreground">
+              {{ t('widget.contactCollect.prompt') }}
+            </p>
+            <div v-if="editingContact || !contactEmail" class="space-y-1">
+              <div
+                class="flex items-center rounded-md border bg-background p-0.5 transition-shadow focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15"
+                :class="contactError ? 'border-destructive' : 'border-border'"
+              >
+                <input
+                  v-model="contactInput"
+                  type="email"
+                  :disabled="savingContact"
+                  :placeholder="t('widget.contactCollect.placeholder')"
+                  class="min-w-0 flex-1 h-7 px-2 bg-transparent text-xs text-foreground placeholder:text-muted-foreground focus:outline-none disabled:opacity-50"
+                  @keydown.enter.prevent="submitContactEmail"
+                >
+                <button
+                  type="button"
+                  :disabled="savingContact || !contactInput.trim()"
+                  class="size-7 rounded bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-40 flex items-center justify-center shrink-0 transition-colors"
+                  :aria-label="t('widget.contactCollect.submit')"
+                  @click="submitContactEmail"
+                >
+                  <Icon :name="savingContact ? 'lucide:loader-2' : 'lucide:arrow-right'" size="14" :class="savingContact && 'animate-spin'" />
+                </button>
+              </div>
+              <p v-if="contactError" class="text-[11px] text-destructive" role="alert">
+                {{ contactError }}
+              </p>
+            </div>
+            <div
+              v-else
+              class="flex items-center justify-between gap-2 rounded-md bg-secondary/60 px-2.5 py-1.5 text-xs"
+            >
+              <div class="flex items-center gap-1.5 min-w-0">
+                <Icon name="lucide:mail" size="13" class="text-muted-foreground shrink-0" />
+                <span class="font-medium text-foreground truncate">{{ contactEmail }}</span>
+              </div>
+              <button
+                type="button"
+                class="text-[11px] font-medium text-primary hover:underline shrink-0"
+                @click="contactInput = contactEmail; contactError = ''; editingContact = true"
+              >
+                {{ t('widget.contactCollect.edit') }}
+              </button>
+            </div>
           </div>
         </div>
       </div>

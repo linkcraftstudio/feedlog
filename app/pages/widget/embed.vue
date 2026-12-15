@@ -4,6 +4,7 @@ import { widgetEmbedKey } from '#layers/feedlog/app/composables/useWidgetEmbed'
 import { widgetProtocolKey } from '#layers/feedlog/app/composables/useWidgetProtocol'
 import { widgetResumeSchema, type WidgetChatResume } from '#layers/feedlog/app/composables/useWidgetResume'
 import type { LocaleCode } from '#layers/feedlog/shared/constants/locales'
+import { resolveAgentIdentity, type LocalizedTextMap } from '#layers/feedlog/shared/constants/agent-settings'
 import type { WidgetFeedbackItem } from '#layers/feedlog/server/api/widget/feedback/index.get'
 import type { WidgetConversationItem } from '#layers/feedlog/server/api/widget/conversations/index.get'
 
@@ -52,10 +53,18 @@ function applyBrand(brand: { primary: string, primaryForeground: string }) {
 }
 
 const org = ref<{ name: string, logo: string | null }>({ name: '', logo: null })
+const agentConfig = ref<{ name: LocalizedTextMap, welcomeMessage: LocalizedTextMap }>({ name: {}, welcomeMessage: {} })
 const orgInitial = computed(() => org.value.name.trim().charAt(0).toUpperCase() || 'F')
 // Mirrors the prompt's own fallback, so greeting and model name an unnamed
 // workspace the same way.
 const productName = computed(() => org.value.name || t('widget.thisProduct'))
+const agentIdentity = computed(() => resolveAgentIdentity(
+  agentConfig.value,
+  widgetLocale.rawRequest.value,
+  widgetLocale.browserLanguages.value,
+  t('widget.agentTitle', { product: productName.value }),
+  multilingualOptions.value,
+))
 
 useHead(() => ({
   htmlAttrs: { class: `overflow-hidden overscroll-none${isDark.value ? ' dark' : ''}` },
@@ -130,7 +139,7 @@ function containWheel(event: WheelEvent) {
 const headerTitle = computed(() => {
   if (view.value === 'conversations') return t('widget.messages')
   if (view.value === 'list') return t('widget.myFeedback')
-  return t('widget.agentTitle', { product: productName.value })
+  return agentIdentity.value.name || t('widget.agentTitle', { product: productName.value })
 })
 
 async function loadConversations() {
@@ -322,6 +331,7 @@ onMounted(async () => {
     imageMaxBytes?: number
     branding: { primary: string, primaryForeground: string }
     multilingual?: { defaultLocale: LocaleCode, supportedLocales: LocaleCode[] }
+    agent?: { name?: LocalizedTextMap, welcomeMessage?: LocalizedTextMap }
   }>('/api/widget/config')
     .then((cfg) => {
       applyBrand(cfg.branding)
@@ -329,6 +339,12 @@ onMounted(async () => {
       allowGuest.value = cfg.allowGuest
       if (cfg.imageMaxBytes) embed.imageMaxBytes.value = cfg.imageMaxBytes
       if (cfg.multilingual) multilingualOptions.value = cfg.multilingual
+      if (cfg.agent) {
+        agentConfig.value = {
+          name: cfg.agent.name ?? {},
+          welcomeMessage: cfg.agent.welcomeMessage ?? {},
+        }
+      }
     })
     .catch(() => {})
 
@@ -445,6 +461,8 @@ onUnmounted(() => {
         v-else
         :key="chatKey"
         :product-name="productName"
+        :agent-name="agentIdentity.name"
+        :welcome-message="agentIdentity.welcomeMessage"
         :open-id="activeConversationId"
         :resume-state="restoredChat"
         @state-change="savedChat = $event"

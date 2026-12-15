@@ -35,12 +35,13 @@ export async function sendInboxEmail(
   const {
     rows: [row],
   } = await runtime.pool.query(
-    `SELECT i.content,i.seq,u.email,u.is_anonymous,u.locale AS user_locale,o.name AS product_name,o.metadata AS org_metadata FROM conversation_item i JOIN conversation c ON c.id=i.conversation_id JOIN "user" u ON u.id=c.user_id JOIN organization o ON o.id=c.org_id WHERE i.id=$1 AND c.id=$2 AND c.org_id=$3 AND i.author_type='staff'`,
+    `SELECT i.content,i.seq,u.email,u.is_anonymous,nullif(btrim(c.metadata->'contact'->>'email'),'') AS contact_email,u.locale AS user_locale,o.name AS product_name,o.metadata AS org_metadata FROM conversation_item i JOIN conversation c ON c.id=i.conversation_id JOIN "user" u ON u.id=c.user_id JOIN organization o ON o.id=c.org_id WHERE i.id=$1 AND c.id=$2 AND c.org_id=$3 AND i.author_type='staff'`,
     [itemId, conversationId, orgId],
   )
   if (!row) agentError(404, 'item_not_found', 'Staff reply not found')
+  const recipientEmail = row.is_anonymous ? row.contact_email : row.email
   try {
-    if (!row.email || row.is_anonymous || isUndeliverableEmail(row.email) || resolveEmailProvider().name === 'console')
+    if (!recipientEmail || isUndeliverableEmail(recipientEmail) || resolveEmailProvider().name === 'console')
       return { status: 'unavailable' as const }
   } catch {
     return { status: 'unavailable' as const }
@@ -85,7 +86,7 @@ export async function sendInboxEmail(
     .join('\n')
   try {
     await sendEmail({
-      to: row.email,
+      to: recipientEmail,
       idempotencyKey: `inbox-reply/${itemId}`,
       fromName: row.product_name,
       subject: topic ? copy.inboxReply.subjectWithTopic(row.product_name, topic) : copy.inboxReply.subjectDefault(row.product_name),

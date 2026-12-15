@@ -1,7 +1,5 @@
 import type { InjectionKey } from 'vue'
 import { pageContext, type PageContext } from '#layers/feedlog/shared/agent/content'
-import { isSupportedLocale } from '#layers/feedlog/shared/constants/locales'
-import type { WidgetLanguage } from '#layers/feedlog/shared/utils/widget-locale'
 
 const PROTOCOL_VERSION = 1
 
@@ -13,7 +11,7 @@ export function useWidgetProtocol() {
   const supportsPageContext = ref(false)
   const hostOrigin = ref<string | null>(null)
   const theme = ref<'light' | 'dark' | 'auto' | undefined>()
-  const locale = ref<WidgetLanguage | undefined>()
+  const locale = ref<string | undefined>()
   let captureState: (() => unknown) | undefined
   let restoreState: ((state: unknown) => void) | undefined
 
@@ -56,8 +54,8 @@ export function useWidgetProtocol() {
     else if (type === 'set-theme' && ['light', 'dark', 'auto'].includes(payload?.theme)) {
       theme.value = payload.theme
     }
-    else if (type === 'set-locale' && isSupportedLocale(payload?.locale)) {
-      locale.value = payload.locale
+    else if (type === 'set-locale' && typeof payload?.locale === 'string' && payload.locale.trim().length > 0 && payload.locale.length <= 100) {
+      locale.value = payload.locale.trim()
     }
   }
 

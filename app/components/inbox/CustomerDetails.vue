@@ -2,7 +2,6 @@
 import type { InboxCustomer, InboxConversation, InboxMember } from '#layers/feedlog/shared/inbox/types'
 import { formatLocaleDisplayName, normalizeLanguageCode } from '#layers/feedlog/shared/constants/locales'
 import InboxAssigneeMenu from '#layers/feedlog/app/components/inbox/AssigneeMenu.vue'
-
 const props = defineProps<{
   customer: InboxCustomer
   conversation: InboxConversation
@@ -33,6 +32,8 @@ const customerLocaleLabel = computed(() => {
   const code = normalizeLanguageCode(props.conversation.customerLocale)
   return code ? formatLocaleDisplayName(code, locale.value) : null
 })
+const displayEmail = computed(() => props.customer.email || props.customer.contactEmail || null)
+const isUnverifiedContact = computed(() => !props.customer.email && !!props.customer.contactEmail)
 </script>
 
 <template>
@@ -43,10 +44,17 @@ const customerLocaleLabel = computed(() => {
         <UserAvatar :author="customer" :size="10" />
         <p class="min-w-0 flex-1 truncate text-sm font-semibold" :title="authorName(customer)">{{ authorName(customer) }}</p>
       </div>
-      <div class="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-        <Icon name="lucide:mail" size="14" class="shrink-0" />
-        <a v-if="customer.email" :href="`mailto:${customer.email}`" :title="customer.email" class="min-w-0 break-all hover:text-primary">{{ customer.email }}</a>
-        <span v-else>{{ t('inbox.noEmail') }}</span>
+      <div class="space-y-1.5">
+        <div class="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+          <Icon name="lucide:mail" size="14" class="shrink-0" />
+          <a v-if="displayEmail" :href="`mailto:${displayEmail}`" :title="displayEmail" class="min-w-0 break-all hover:text-primary">{{ displayEmail }}</a>
+          <span v-else>{{ t('inbox.noEmail') }}</span>
+        </div>
+        <div v-if="isUnverifiedContact" class="pl-5.5">
+          <span class="inline-flex items-center rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+            {{ t('inbox.contactEmailUnverified') }}
+          </span>
+        </div>
       </div>
       <div v-if="customerLocaleLabel" class="mt-2.5 flex min-w-0 items-center gap-2 text-xs text-muted-foreground" data-testid="inbox-customer-locale">
         <Icon name="lucide:globe" size="14" class="shrink-0" />

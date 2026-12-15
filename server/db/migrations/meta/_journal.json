@@ -183,6 +183,13 @@
       "when": 1796860800000,
       "tag": "0025_sample_collection_locales",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796900000000,
+      "tag": "0026_agent_settings_and_conversation_metadata",
+      "breakpoints": true
     }
   ]
 }

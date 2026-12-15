@@ -6,6 +6,14 @@ import {
   WIDGET_LAUNCHER_CLOSE_BEHAVIORS,
   WIDGET_LAUNCHER_OFFSET_MIN,
 } from '../constants/widget-launcher'
+import {
+  AGENT_INSTRUCTION_MAX_LENGTH,
+  AGENT_MAX_ENABLED_INSTRUCTIONS,
+  AGENT_NAME_MAX_LENGTH,
+  AGENT_WELCOME_MESSAGE_MAX_LENGTH,
+  isAgentLocale,
+  type LocalizedTextMap,
+} from '../constants/agent-settings'
 
 // Handoff rule text goes into the AI system prompt verbatim, so the limits are
 // enforced here rather than in the UI alone.
@@ -15,6 +23,44 @@ const customRuleSchema = z.object({
   scenario: z.string().trim()
     .min(1, 'Rule cannot be empty')
     .max(WIDGET_MAX_RULE_LENGTH, `Rule must be ${WIDGET_MAX_RULE_LENGTH} characters or less`),
+  enabled: z.boolean(),
+})
+
+function localizedTextMapSchema(maxLength: number, label: string) {
+  return z.record(z.string(), z.string()).superRefine((map, ctx) => {
+    for (const [locale, raw] of Object.entries(map)) {
+      if (!isAgentLocale(locale)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [locale],
+          message: `Unsupported language: ${locale}`,
+        })
+        continue
+      }
+      if (raw.trim().length > maxLength) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [locale],
+          message: `${label} (${locale}) must be ${maxLength} characters or less`,
+        })
+      }
+    }
+  }).transform((map): LocalizedTextMap => {
+    const clean: LocalizedTextMap = {}
+    for (const [locale, raw] of Object.entries(map)) {
+      if (!isAgentLocale(locale)) continue
+      const trimmed = raw.trim()
+      if (trimmed) clean[locale] = trimmed
+    }
+    return clean
+  })
+}
+
+const customInstructionSchema = z.object({
+  id: z.string().optional(),
+  content: z.string().trim()
+    .min(1, 'Instruction cannot be empty')
+    .max(AGENT_INSTRUCTION_MAX_LENGTH, `Instruction must be ${AGENT_INSTRUCTION_MAX_LENGTH} characters or less`),
   enabled: z.boolean(),
 })
 
@@ -39,6 +85,9 @@ export const updateWidgetSettingsSchema = z.object({
     .max(CONVERSATION_RETENTION_MAX_DAYS, `Retention must be ${CONVERSATION_RETENTION_MAX_DAYS} days or less`)
     .optional(),
   launcherConfig: widgetLauncherConfigSchema.optional(),
+  agentName: localizedTextMapSchema(AGENT_NAME_MAX_LENGTH, 'Agent name').optional(),
+  welcomeMessage: localizedTextMapSchema(AGENT_WELCOME_MESSAGE_MAX_LENGTH, 'Welcome message').optional(),
+  customInstructions: z.array(customInstructionSchema).optional(),
 })
 
 export type UpdateWidgetSettingsInput = z.infer<typeof updateWidgetSettingsSchema>
@@ -55,5 +104,14 @@ export function checkEnabledRuleCap(
     + customRules.filter(r => r.enabled).length
   return enabled > WIDGET_MAX_ENABLED_RULES
     ? `At most ${WIDGET_MAX_ENABLED_RULES} rules can be enabled`
+    : null
+}
+
+export function checkEnabledInstructionCap(
+  instructions: { enabled: boolean }[],
+): string | null {
+  const enabled = instructions.filter(item => item.enabled).length
+  return enabled > AGENT_MAX_ENABLED_INSTRUCTIONS
+    ? `At most ${AGENT_MAX_ENABLED_INSTRUCTIONS} instructions can be enabled`
     : null
 }

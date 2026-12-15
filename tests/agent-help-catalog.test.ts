@@ -46,6 +46,6 @@ test('prompt preserves complementary knowledge, scoped Help authority, unknown f
   assert.match(prompt, /Crawl, sync and index timestamps do not establish content freshness/)
   assert.match(prompt, /contradictory public page/)
   assert.match(prompt, /conversation, supplied page context and image observations/)
-  assert.match(prompt, /later citation check cannot correct product facts/)
+  assert.match(prompt, /Verify every claim and completed action/)
   assert.doesNotMatch(prompt, /For file-upload, OCR or format-support questions/)
 })
