@@ -1,6 +1,6 @@
 import { watchRun } from './run-monitor'
 import { agentTiming } from './timing'
-import { resolveAgentMaxSteps } from './config'
+import { resolveAgentMaxSteps, resolveAgentReasoningEffort } from './config'
 import { AgentDependencyTimeout } from './dependency-timeout'
 import { HandoffProtocolError, handoffTextGate } from './handoff-protocol'
 import { createRunActivity } from './run-activity'
@@ -152,9 +152,11 @@ export async function streamAgentReply(event: H3Event, actor: Actor, options: { 
       let executionError: unknown
       const modelController = new AbortController()
       const modelSignal = AbortSignal.any([signal, modelController.signal])
+      const reasoningEffort = resolveAgentReasoningEffort(process.env.AGENT_REASONING_EFFORT, process.env.OPENAI_TEXT_MODEL)
       const output = await prepared.agent.stream([prepared.input], {
         runId: run.id, memory: { thread: id, resource: prepared.resourceId, options: { lastMessages: prepared.historySize } },
         maxSteps: resolveAgentMaxSteps(process.env.AGENT_MAX_STEPS), stopWhen: () => handoffCompleted, toolCallConcurrency: 1, abortSignal: modelSignal, onError: error => { failed = true; executionError = error }, onAbort: () => { failed = true },
+        ...(reasoningEffort ? { providerOptions: { openai: { reasoningEffort } } } : {}),
         onStepFinish: step => { agentTiming('model_step', { runId: run.id, elapsedMs: Math.round(performance.now() - started) }); return recordUsage(step.usage) },
       })
       const gate = handoffTextGate()

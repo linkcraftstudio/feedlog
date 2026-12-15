@@ -138,7 +138,7 @@ test('system prompt injects localized agent names, optional product context, wor
     articles: [],
     feedback: { create: true, vote: true, subscribe: true, commentScope: 'all' },
   })
-  assert.match(prompt, /Configured agent display name by language/)
+  assert.match(prompt, /Your name by language/)
   assert.match(prompt, /"Aria"/)
   assert.match(prompt, /Product summary: AI-powered workflow studio for teams\./)
   assert.match(prompt, /Official website: https:\/\/acme\.example/)

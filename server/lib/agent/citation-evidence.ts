@@ -11,10 +11,16 @@ export const citationSourcesInput = z.object({ sources: z.array(z.object({ sourc
 export type CitationSources = z.infer<typeof citationSourcesInput>['sources']
 
 // Only citation selection uses this budget; the main Agent keeps its own settings.
-// GPT-5.4 documents none as its default. Earlier GPT-5 families retain low.
+// GPT-5.4 documents none as its default. Earlier GPT-5 and GPT-6 families use low.
 export function citationReasoningOptions(model: string, effort = process.env.AGENT_CITATION_REASONING_EFFORT) {
-  if (!/^gpt-5(?:\.\d+)?(?:-(?:mini|nano))?(?:-\d{4}-\d{2}-\d{2})?$/.test(model)) return {}
-  return { reasoning_effort: /^gpt-5\.4(?:-\d{4}-\d{2}-\d{2})?$/.test(model) && effort !== 'low' ? 'none' as const : 'low' as const }
+  const normalized = model.trim().replace(/^openai\//, '')
+  if (/^gpt-5(?:\.\d+)?(?:-(?:mini|nano))?(?:-\d{4}-\d{2}-\d{2})?$/.test(normalized)) {
+    return { reasoning_effort: /^gpt-5\.4(?:-\d{4}-\d{2}-\d{2})?$/.test(normalized) && effort !== 'low' ? 'none' as const : 'low' as const }
+  }
+  if (/^gpt-6(?:\.\d+)?(?:-[a-z0-9]+)*(?:-\d{4}-\d{2}-\d{2})?$/.test(normalized)) {
+    return { reasoning_effort: 'low' as const }
+  }
+  return {}
 }
 
 type CitationFailure = 'input_limit' | 'not_configured' | 'invalid_response' | 'invalid_evidence' | 'provider_error' | 'provider_timeout'

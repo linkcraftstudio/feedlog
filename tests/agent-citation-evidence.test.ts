@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { citationSourcesInput, citationReasoningOptions, keepVerifiedHelpReferences, removeUnverifiedAnswerLinks, verifyHelpCitations } from '../server/lib/agent/citation-evidence'
+import { resolveAgentReasoningEffort } from '../server/lib/agent/config'
 import type { Part } from '../shared/agent/content'
 
 const candidates = [
@@ -137,10 +138,23 @@ test('citation selection stays small and its model budget is independent of the 
   assert.equal(citationSourcesInput.safeParse({ sources: [source] }).success, true)
   assert.equal(citationSourcesInput.safeParse({ sources: Array(4).fill(source) }).success, false)
   assert.deepEqual(citationReasoningOptions('gpt-5.4'), { reasoning_effort: 'none' })
+  assert.deepEqual(citationReasoningOptions('openai/gpt-5.4'), { reasoning_effort: 'none' })
   assert.deepEqual(citationReasoningOptions('gpt-5.4-2026-03-05'), { reasoning_effort: 'none' })
   assert.deepEqual(citationReasoningOptions('gpt-5.4', 'low'), { reasoning_effort: 'low' })
   assert.deepEqual(citationReasoningOptions('gpt-5', 'none'), { reasoning_effort: 'low' })
+  assert.deepEqual(citationReasoningOptions('gpt-6.1-sol'), { reasoning_effort: 'low' })
+  assert.deepEqual(citationReasoningOptions('openai/gpt-6.1-sol'), { reasoning_effort: 'low' })
   assert.deepEqual(citationReasoningOptions('other-model'), {})
+  assert.equal(resolveAgentReasoningEffort(undefined), 'low')
+  assert.equal(resolveAgentReasoningEffort(undefined, 'gpt-6.1-sol'), 'low')
+  assert.equal(resolveAgentReasoningEffort(undefined, 'openai/gpt-6.1-sol'), 'low')
+  assert.equal(resolveAgentReasoningEffort(undefined, 'gpt-5.4'), 'low')
+  assert.equal(resolveAgentReasoningEffort(undefined, 'gpt-4o-mini'), undefined)
+  assert.equal(resolveAgentReasoningEffort('', 'gpt-6.1-sol'), 'low')
+  assert.equal(resolveAgentReasoningEffort('off', 'gpt-6.1-sol'), undefined)
+  assert.equal(resolveAgentReasoningEffort(' MEDIUM ', 'gpt-6.1-sol'), 'medium')
+  assert.equal(resolveAgentReasoningEffort('invalid', 'gpt-6.1-sol'), 'low')
+  assert.equal(resolveAgentReasoningEffort('invalid', 'gpt-4o'), undefined)
 })
 
 test('citation review cannot rewrite final answers or treat conversation context as public evidence', async () => {
