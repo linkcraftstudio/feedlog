@@ -410,24 +410,6 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
                   </div>
                 </div>
 
-                <div class="flex flex-wrap items-center gap-2">
-                  <span class="text-[11px] text-muted-foreground">{{ $t('settings.widget.quickAdd') }}</span>
-                  <button
-                    v-for="preset in instructionPresets"
-                    :key="preset.id"
-                    type="button"
-                    class="h-7 px-2.5 rounded-full border border-border bg-background hover:bg-secondary text-xs text-foreground transition-colors flex items-center gap-1"
-                    @click="openAddInstruction(preset.text)"
-                  >
-                    <Icon
-                      name="lucide:plus"
-                      size="11"
-                      class="text-muted-foreground"
-                    />
-                    <span>{{ preset.label }}</span>
-                  </button>
-                </div>
-
                 <ul
                   v-if="instructionsDraft.length"
                   class="divide-y divide-border rounded-lg border border-border overflow-hidden"
@@ -482,6 +464,24 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
                   class="rounded-lg border border-dashed border-border bg-background/50 px-4 py-6 text-center text-xs text-muted-foreground"
                 >
                   {{ $t('settings.widget.instructionsEmpty') }}
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-[11px] text-muted-foreground">{{ $t('settings.widget.quickAdd') }}</span>
+                  <button
+                    v-for="preset in instructionPresets"
+                    :key="preset.id"
+                    type="button"
+                    class="h-7 px-2.5 rounded-full border border-dashed border-border/80 bg-secondary/40 hover:bg-secondary/80 hover:border-border text-xs text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1"
+                    @click="openAddInstruction(preset.text)"
+                  >
+                    <Icon
+                      name="lucide:plus"
+                      size="11"
+                      class="opacity-70"
+                    />
+                    <span>{{ preset.label }}</span>
+                  </button>
                 </div>
               </fieldset>
               <WidgetSaveBar
