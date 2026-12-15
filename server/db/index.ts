@@ -7,6 +7,11 @@ const logger = consola.withTag('db')
 
 type DB = ReturnType<typeof drizzle>
 
+interface HyperdriveGlobal {
+  __env__?: { POSTGRES?: { connectionString: string } }
+  POSTGRES?: { connectionString: string }
+}
+
 let _db: DB | null = null
 
 function getDb(): DB {
@@ -22,7 +27,8 @@ function getDb(): DB {
   // CF Workers: create fresh connection per request — Hyperdrive manages pooling server-side,
   // cached postgres-js connections may go stale between Worker invocations
   if (isCF) {
-    const binding = (globalThis as any).__env__?.POSTGRES || (globalThis as any).POSTGRES
+    const g = globalThis as unknown as HyperdriveGlobal
+    const binding = g.__env__?.POSTGRES || g.POSTGRES
     if (!binding) throw new Error('POSTGRES Hyperdrive binding not found')
     return drizzle(postgres(binding.connectionString, { prepare: true, transform }), { schema })
   }

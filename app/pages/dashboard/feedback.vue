@@ -239,7 +239,7 @@ function openPostDetail(item: PostListItem) {
 }
 
 // Local update handlers
-function onPostUpdated(updated: { id: string; status?: string; boardId?: string | null; [key: string]: any }) {
+function onPostUpdated(updated: { id: string; status?: string; boardId?: string | null; [key: string]: unknown }) {
   const list = postsData.value?.data
   if (!list) return
   const idx = list.findIndex(p => p.id === updated.id)
@@ -272,8 +272,9 @@ function onPostDeleted(postId: string) {
 </script>
 
 <template>
-  <!-- Top bar -->
-  <header class="h-14 md:h-16 px-4 md:px-6 border-b border-border flex items-center justify-between shrink-0 bg-card backdrop-blur-sm">
+  <div class="flex-1 flex flex-col min-h-0 min-w-0">
+    <!-- Top bar -->
+    <header class="h-14 md:h-16 px-4 md:px-6 border-b border-border flex items-center justify-between shrink-0 bg-card backdrop-blur-sm">
     <div class="flex items-center gap-4">
       <h2 class="hidden sm:block font-heading text-lg font-bold">{{ $t('dashboard.feedback.title') }}</h2>
       <div class="hidden md:block h-4 w-[1px] bg-border" />
@@ -611,9 +612,10 @@ function onPostDeleted(postId: string) {
     </div>
   </div>
 
-  <!-- Modals -->
-  <SubmitModal v-model:open="showSubmit" :default-board-id="defaultBoardId" @created="refreshPosts()" />
-  <PostDetailModal v-model:open="showDetail" :slug="detailSlug" @updated="onPostUpdated" @deleted="onPostDeleted" />
+    <!-- Modals -->
+    <SubmitModal v-model:open="showSubmit" :default-board-id="defaultBoardId" @created="refreshPosts()" />
+    <PostDetailModal v-model:open="showDetail" :slug="detailSlug" @updated="onPostUpdated" @deleted="onPostDeleted" />
+  </div>
 </template>
 
 <style scoped>

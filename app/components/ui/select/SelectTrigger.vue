@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils"
 
 const props = withDefaults(
   defineProps<SelectTriggerProps & { class?: HTMLAttributes["class"], size?: "sm" | "default" }>(),
-  { size: "default" },
+  { class: undefined, size: "default" },
 )
 
 const delegatedProps = reactiveOmit(props, "class", "size")

@@ -8,6 +8,10 @@ const props = withDefaults(defineProps<{
   loading?: boolean
   canNotify?: boolean
 }>(), {
+  parentId: undefined,
+  replyToId: undefined,
+  placeholder: undefined,
+  initialContent: undefined,
   loading: false,
   canNotify: false,
 })
@@ -63,9 +67,9 @@ defineExpose({ clear })
       <template #defFooters>
         <div class="flex items-center gap-2">
           <Button
+            v-if="isReply || isEditing"
             variant="ghost"
             size="sm"
-            v-if="isReply || isEditing"
             @click="$emit('cancel')"
           >
             {{ $t('common.cancel') }}

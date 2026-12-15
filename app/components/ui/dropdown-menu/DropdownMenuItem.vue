@@ -10,6 +10,7 @@ const props = withDefaults(defineProps<DropdownMenuItemProps & {
   inset?: boolean
   variant?: "default" | "destructive"
 }>(), {
+  class: undefined,
   variant: "default",
 })
 

@@ -79,8 +79,8 @@ async function handleMerge() {
     await useApiFetch('/api/admin/posts/merge', { method: 'POST', body })
     open.value = false
     emit('merged')
-  } catch (e: any) {
-    error.value = e.data?.message || t('post.merge.failed')
+  } catch (e: unknown) {
+    error.value = (e as { data?: { message?: string } })?.data?.message || t('post.merge.failed')
   } finally {
     merging.value = false
   }

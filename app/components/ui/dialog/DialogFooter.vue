@@ -8,6 +8,7 @@ const props = withDefaults(defineProps<{
   class?: HTMLAttributes["class"]
   showCloseButton?: boolean
 }>(), {
+  class: undefined,
   showCloseButton: false,
 })
 </script>

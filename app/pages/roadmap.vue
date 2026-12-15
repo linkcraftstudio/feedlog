@@ -4,7 +4,7 @@ usePageOg({ kind: 'roadmap' })
 const postDetailStore = usePostDetailStore()
 const showDetail = ref(false)
 const detailSlug = ref<string | null>(null)
-const kanbanRef = ref<{ updateItem: (post: any) => void; removeItem: (id: string) => void } | null>(null)
+const kanbanRef = ref<{ updateItem: (post: { id: string; status?: string; [key: string]: unknown }) => void; removeItem: (id: string) => void } | null>(null)
 
 function openPostDetail(item: PostListItem) {
   postDetailStore.prefill(item.slug, item)
@@ -27,12 +27,12 @@ function openPostDetail(item: PostListItem) {
     <div class="flex-1 overflow-x-auto overflow-y-hidden min-h-[400px]">
       <RoadmapKanban ref="kanbanRef" @open-detail="openPostDetail" />
     </div>
-  </div>
 
-  <PostDetailModal
-    v-model:open="showDetail"
-    :slug="detailSlug"
-    @updated="kanbanRef?.updateItem($event)"
-    @deleted="kanbanRef?.removeItem($event)"
-  />
+    <PostDetailModal
+      v-model:open="showDetail"
+      :slug="detailSlug"
+      @updated="kanbanRef?.updateItem($event)"
+      @deleted="kanbanRef?.removeItem($event)"
+    />
+  </div>
 </template>

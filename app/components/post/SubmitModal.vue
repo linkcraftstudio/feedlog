@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import '~/assets/css/md-editor-preview.css'
+import type { SimilarPost } from '#layers/feedlog/server/utils/similar'
 
 const props = defineProps<{
   defaultBoardId?: string
@@ -48,7 +49,7 @@ const error = ref('')
 const { onUploadImg } = useUploadImg(() => ensureIdentity('allowPost'))
 
 // Similar posts search
-const similarPosts = ref<any[]>([])
+const similarPosts = ref<SimilarPost[]>([])
 const similarLoading = ref(false)
 const similarDebounce = ref<ReturnType<typeof setTimeout>>()
 // Monotonic ticket: every trigger increments it; only the run whose ticket still
@@ -56,10 +57,6 @@ const similarDebounce = ref<ReturnType<typeof setTimeout>>()
 let similarSeq = 0
 const showDetailSlug = ref<string | null>(null)
 const similarHintRef = ref<{ expanded: boolean } | null>(null)
-const editorFocused = ref(false)
-
-// Hint visible = loading or has results
-const hintVisible = computed(() => similarLoading.value || similarPosts.value.length > 0)
 
 // If editor has content, default to collapsed hint (don't interrupt writing)
 const hintDefaultExpanded = computed(() => !content.value.trim())
@@ -80,7 +77,7 @@ function triggerSimilarSearch() {
     try {
       const body: Record<string, string> = { title: t }
       if (content.value.trim()) body.content = content.value.trim()
-      const result = await useApiFetch<{ data: any[] }>('/api/posts/similar', { method: 'POST', body })
+      const result = await useApiFetch<{ data: SimilarPost[] }>('/api/posts/similar', { method: 'POST', body })
       // Drop if a newer query superseded us, or the modal has since closed.
       if (mine !== similarSeq || !open.value) return
       similarPosts.value = result.data
@@ -152,8 +149,8 @@ async function handleSubmit() {
     open.value = false
     reset()
     emit('created', result.slug)
-  } catch (e: any) {
-    error.value = e.data?.message || t('post.submit.errors.submitFailed')
+  } catch (e: unknown) {
+    error.value = (e as { data?: { message?: string } })?.data?.message || t('post.submit.errors.submitFailed')
   } finally {
     submitting.value = false
   }

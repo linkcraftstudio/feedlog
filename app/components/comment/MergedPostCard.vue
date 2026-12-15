@@ -30,7 +30,7 @@ const hasMoreSub = computed(() => {
 const loadingMore = ref(false)
 
 // Extra sub-comments loaded via pagination (for first-level merged post)
-const extraSubComments = ref<Record<string, { data: any[]; cursor: string | null }>>({})
+const extraSubComments = ref<Record<string, { data: CommentItem[]; cursor: string | null }>>({})
 
 async function loadMoreSubComments() {
   const postId = mp.value?.post.id
@@ -42,7 +42,7 @@ async function loadMoreSubComments() {
 
   loadingMore.value = true
   try {
-    const res = await useApiFetch<{ data: any[]; pagination: { nextCursor: string | null } }>(
+    const res = await useApiFetch<{ data: CommentItem[]; pagination: { nextCursor: string | null } }>(
       `/api/posts/${postId}/comments`,
       { params: { sort: 'oldest', limit: 5, withChildren: 'false', cursor } },
     )
@@ -57,7 +57,7 @@ async function loadMoreSubComments() {
 }
 
 // Track lazily-loaded comments for second-level merged posts (keyed by post id)
-const level2Comments = ref<Record<string, { data: any[]; loading: boolean; cursor: string | null }>>({})
+const level2Comments = ref<Record<string, { data: CommentItem[]; loading: boolean; cursor: string | null }>>({})
 
 const { authorName } = useAuthorDisplay()
 
@@ -73,7 +73,7 @@ async function loadLevel2Comments(postId: string) {
 
   level2Comments.value[postId] = { data: state?.data ?? [], loading: true, cursor: state?.cursor ?? null }
   try {
-    const res = await useApiFetch<{ data: any[]; pagination: { nextCursor: string | null } }>(
+    const res = await useApiFetch<{ data: CommentItem[]; pagination: { nextCursor: string | null } }>(
       `/api/posts/${postId}/comments`,
       { params: { sort: 'oldest', limit: 5, withChildren: 'false', ...(cursor ? { cursor } : {}) } },
     )
@@ -84,7 +84,8 @@ async function loadLevel2Comments(postId: string) {
       cursor: res.pagination.nextCursor,
     }
   } catch {
-    level2Comments.value[postId] = { ...level2Comments.value[postId], loading: false }
+    const current = level2Comments.value[postId]
+    level2Comments.value[postId] = { data: current?.data ?? [], loading: false, cursor: current?.cursor ?? null }
   }
 }
 </script>

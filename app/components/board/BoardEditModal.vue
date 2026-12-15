@@ -47,8 +47,8 @@ async function handleSave() {
       })
     }
     open.value = false
-  } catch (e: any) {
-    error.value = e.data?.message || t('dashboard.boards.saveFailed')
+  } catch (e: unknown) {
+    error.value = (e as { data?: { message?: string } })?.data?.message || t('dashboard.boards.saveFailed')
   } finally {
     submitting.value = false
   }
@@ -81,7 +81,7 @@ async function handleSave() {
             v-model="formName"
             class="w-full px-4 py-2.5 bg-background/60 border border-border rounded-lg text-sm font-bold focus:ring-primary focus:border-primary"
             @keydown.enter="handleSave"
-          />
+          >
         </div>
         <div>
           <label class="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-2 block">

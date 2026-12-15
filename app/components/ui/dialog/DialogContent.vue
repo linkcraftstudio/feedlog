@@ -17,6 +17,8 @@ defineOptions({
 })
 
 const props = withDefaults(defineProps<DialogContentProps & { class?: HTMLAttributes["class"], overlayClass?: HTMLAttributes["class"], showCloseButton?: boolean }>(), {
+  class: undefined,
+  overlayClass: undefined,
   showCloseButton: true,
 })
 const emits = defineEmits<DialogContentEmits>()

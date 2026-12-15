@@ -25,7 +25,7 @@ async function onDragEnd() {
   const ids = boards.value.map(b => b.id)
   try {
     await useApiFetch('/api/admin/boards/reorder', { method: 'PATCH', body: { ids } })
-  } catch (e) {
+  } catch {
     // Revert on failure by re-fetching
     await boardStore.fetchBoards()
   }
@@ -67,8 +67,9 @@ async function handleDelete(board: BoardItem) {
 </script>
 
 <template>
-  <!-- Top bar -->
-  <header class="dashboard-panel-page-header justify-between backdrop-blur-sm">
+  <div class="flex-1 flex flex-col min-h-0 min-w-0">
+    <!-- Top bar -->
+    <header class="dashboard-panel-page-header justify-between backdrop-blur-sm">
     <div class="flex items-center gap-4">
       <h2 class="font-heading text-lg font-bold">{{ $t('dashboard.boards.title') }}</h2>
       <div class="h-4 w-[1px] bg-border" />
@@ -159,7 +160,7 @@ async function handleDelete(board: BoardItem) {
     </div>
   </div>
 
-  <!-- Edit/Create modal -->
-  <BoardEditModal v-model:open="showEdit" :board="editingBoard" />
-
+    <!-- Edit/Create modal -->
+    <BoardEditModal v-model:open="showEdit" :board="editingBoard" />
+  </div>
 </template>
