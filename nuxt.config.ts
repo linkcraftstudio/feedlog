@@ -87,7 +87,6 @@ export default defineNuxtConfig({
     '@nuxt/eslint',
     '@nuxt/fonts',
     '@nuxt/icon',
-    '@nuxt/image',
     '@nuxtjs/i18n',
     '@nuxtjs/seo',
     '@pinia/nuxt',

@@ -1,7 +1,6 @@
 # Stage 1: Install dependencies (runs on BUILDPLATFORM for native speed).
-# pnpm.supportedArchitectures in package.json ensures all target-arch optional
-# binaries (e.g. sharp for linux-x64 + linux-arm64) are fetched in this single
-# install, so the .output produced in stage 2 is arch-portable.
+# Runtime .output contains only pure JS/WASM (no arch-specific native addons),
+# so building on BUILDPLATFORM produces an arch-portable .output for runner.
 FROM --platform=$BUILDPLATFORM node:24-slim AS deps
 
 ENV PNPM_HOME="/pnpm"
@@ -14,8 +13,8 @@ COPY package.json pnpm-lock.yaml ./
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     pnpm install --frozen-lockfile
 
-# Stage 2: Build (runs on BUILDPLATFORM for native speed; produces a
-# multi-arch-portable .output because deps already contain all target archs).
+# Stage 2: Build (runs on BUILDPLATFORM for native speed; produces an
+# arch-portable .output with no arch-specific native addons).
 FROM --platform=$BUILDPLATFORM node:24-slim AS builder
 
 ENV PNPM_HOME="/pnpm"
