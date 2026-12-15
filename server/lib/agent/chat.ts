@@ -1,6 +1,6 @@
 import { watchRun } from './run-monitor'
 import { agentTiming } from './timing'
-import { resolveAgentMaxSteps, resolveAgentReasoningEffort } from './config'
+import { resolveAgentApiMode, resolveAgentMaxSteps, resolveAgentReasoningEffort } from './config'
 import { AgentDependencyTimeout } from './dependency-timeout'
 import { HandoffProtocolError, handoffTextGate } from './handoff-protocol'
 import { createRunActivity } from './run-activity'
@@ -153,10 +153,17 @@ export async function streamAgentReply(event: H3Event, actor: Actor, options: { 
       const modelController = new AbortController()
       const modelSignal = AbortSignal.any([signal, modelController.signal])
       const reasoningEffort = resolveAgentReasoningEffort(process.env.AGENT_REASONING_EFFORT, process.env.OPENAI_TEXT_MODEL)
+      const apiMode = resolveAgentApiMode(process.env.OPENAI_API_MODE, process.env.OPENAI_TEXT_MODEL ?? '')
+      const openaiProviderOptions = {
+        ...(reasoningEffort ? { reasoningEffort } : {}),
+        // Keep /v1/responses stateless (store: false) so multi-step tool loops never
+        // emit server-side item_reference IDs that break across load-balanced relays.
+        ...(apiMode === 'responses' ? { store: false } : {}),
+      }
       const output = await prepared.agent.stream([prepared.input], {
         runId: run.id, memory: { thread: id, resource: prepared.resourceId, options: { lastMessages: prepared.historySize } },
         maxSteps: resolveAgentMaxSteps(process.env.AGENT_MAX_STEPS), stopWhen: () => handoffCompleted, toolCallConcurrency: 1, abortSignal: modelSignal, onError: error => { failed = true; executionError = error }, onAbort: () => { failed = true },
-        ...(reasoningEffort ? { providerOptions: { openai: { reasoningEffort } } } : {}),
+        ...(Object.keys(openaiProviderOptions).length ? { providerOptions: { openai: openaiProviderOptions } } : {}),
         onStepFinish: step => { agentTiming('model_step', { runId: run.id, elapsedMs: Math.round(performance.now() - started) }); return recordUsage(step.usage) },
       })
       const gate = handoffTextGate()

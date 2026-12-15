@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { citationSourcesInput, citationReasoningOptions, keepVerifiedHelpReferences, removeUnverifiedAnswerLinks, verifyHelpCitations } from '../server/lib/agent/citation-evidence'
-import { resolveAgentReasoningEffort } from '../server/lib/agent/config'
+import { createAgentModel, resolveAgentApiMode, resolveAgentReasoningEffort, sanitizeStatelessResponsesBody } from '../server/lib/agent/config'
 import type { Part } from '../shared/agent/content'
 
 const candidates = [
@@ -155,6 +155,30 @@ test('citation selection stays small and its model budget is independent of the 
   assert.equal(resolveAgentReasoningEffort(' MEDIUM ', 'gpt-6.1-sol'), 'medium')
   assert.equal(resolveAgentReasoningEffort('invalid', 'gpt-6.1-sol'), 'low')
   assert.equal(resolveAgentReasoningEffort('invalid', 'gpt-4o'), undefined)
+  assert.equal(resolveAgentApiMode(undefined, 'gpt-6.1-sol'), 'responses')
+  assert.equal(resolveAgentApiMode(undefined, 'openai/gpt-6.1-sol'), 'chat')
+  assert.equal(resolveAgentApiMode(undefined, 'claude-sonnet-4-6'), 'chat')
+  assert.equal(resolveAgentApiMode(undefined, 'anthropic/claude-sonnet-4-6'), 'chat')
+  assert.equal(resolveAgentApiMode(undefined, 'gpt-5.4'), 'chat')
+  assert.equal(resolveAgentApiMode('responses', 'gpt-5.4'), 'responses')
+  assert.equal(resolveAgentApiMode('chat', 'gpt-6.1-sol'), 'chat')
+  assert.equal(createAgentModel({ model: 'gpt-6.1-sol', apiKey: 'test', baseURL: 'https://example.invalid/v1' }).modelId, 'gpt-6.1-sol')
+  assert.equal(createAgentModel({ model: 'anthropic/claude-sonnet-4-6', apiKey: 'test', baseURL: 'https://example.invalid/v1' }).modelId, 'anthropic/claude-sonnet-4-6')
+  const sanitized = JSON.parse(sanitizeStatelessResponsesBody(JSON.stringify({
+    model: 'gpt-6.1-sol',
+    store: false,
+    include: ['reasoning.encrypted_content'],
+    input: [
+      { role: 'user', content: [{ type: 'input_text', text: 'hi' }] },
+      { type: 'reasoning', id: 'rs_123', encrypted_content: 'cipher', summary: [] },
+      { type: 'function_call', call_id: 'call_1', name: 'search', arguments: '{}' },
+      { type: 'function_call_output', call_id: 'call_1', output: 'ok' },
+      { role: 'assistant', id: 'msg_123', content: [{ type: 'output_text', text: 'done' }] },
+    ],
+  })))
+  assert.equal('include' in sanitized, false)
+  assert.deepEqual(sanitized.input.map((item: { type?: string; role?: string }) => item.type ?? item.role), ['user', 'function_call', 'function_call_output', 'assistant'])
+  assert.equal('id' in sanitized.input[3], false)
 })
 
 test('citation review cannot rewrite final answers or treat conversation context as public evidence', async () => {
