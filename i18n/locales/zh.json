@@ -1496,7 +1496,35 @@
     "noticeUnassignedMemberRemoved": "{previous} 离开工作区，已释放指派。",
     "noticeUnassignedMemberSuspended": "{previous} 席位已暂停，已释放指派。",
     "noticeResumed": "{name} 恢复了此会话。",
-    "noticeResumedTimeout": "稍后处理到期，会话已重新打开。"
+    "noticeResumedTimeout": "稍后处理到期，会话已重新打开。",
+    "aiAssist": {
+      "button": "AI 辅助",
+      "rewrite": "润色与改写",
+      "typeDraftFirst": "输入内容后可用",
+      "improve": "优化表达",
+      "expand": "扩写回复",
+      "shorten": "精简内容",
+      "caption": {
+        "improve": "已优化表达",
+        "expand": "已扩写回复",
+        "shorten": "已精简内容"
+      },
+      "loading": {
+        "improve": "正在优化表达…",
+        "expand": "正在扩写回复…",
+        "shorten": "正在精简内容…"
+      },
+      "suggestion": "AI 建议",
+      "regenerate": "重新生成",
+      "discard": "放弃建议",
+      "unchanged": "未检测到需要修改的内容，当前草稿已较通顺",
+      "errors": {
+        "failed": "改写失败，原草稿未受影响。",
+        "rateLimited": "改写请求过于频繁，请稍后再试。",
+        "unconfigured": "暂未配置 AI 改写服务。",
+        "tooLong": "改写结果超出字数上限，请缩短草稿后重试。"
+      }
+    }
   },
   "mcp": {
     "subtitle": "将 AI 应用连接到 FeedLog。",

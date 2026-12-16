@@ -1496,6 +1496,34 @@
       "submittedTitle": "Le visiteur a soumis son e-mail de contact",
       "submittedBadge": "Soumis",
       "systemAuthor": "Système · Collecte de contact"
+    },
+    "aiAssist": {
+      "button": "Assistant IA",
+      "rewrite": "Réécrire",
+      "typeDraftFirst": "Saisissez d’abord un brouillon",
+      "improve": "Améliorer le texte",
+      "expand": "Développer",
+      "shorten": "Raccourcir",
+      "caption": {
+        "improve": "Texte amélioré",
+        "expand": "Réponse développée",
+        "shorten": "Réponse raccourcie"
+      },
+      "loading": {
+        "improve": "Amélioration en cours…",
+        "expand": "Développement en cours…",
+        "shorten": "Raccourcissement en cours…"
+      },
+      "suggestion": "Suggestion IA",
+      "regenerate": "Régénérer",
+      "discard": "Ignorer la suggestion",
+      "unchanged": "Aucune modification suggérée — votre brouillon est déjà clair",
+      "errors": {
+        "failed": "Impossible de réécrire le brouillon. Votre texte reste inchangé.",
+        "rateLimited": "Trop de demandes de réécriture. Réessayez dans une minute.",
+        "unconfigured": "La réécriture IA n’est pas configurée.",
+        "tooLong": "Le texte réécrit est trop long. Essayez avec un brouillon plus court."
+      }
     }
   },
   "mcp": {

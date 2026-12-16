@@ -70,6 +70,22 @@ export const noteInput = z
   })
   .strict()
 
+export const rewriteAction = z.enum(['improve', 'expand', 'shorten'])
+export type RewriteAction = z.infer<typeof rewriteAction>
+
+export const rewriteInput = z
+  .object({
+    action: rewriteAction,
+    text: z
+      .string()
+      .max(4000)
+      .refine((value) => value.trim().length > 0),
+    workingLocale: z.string().min(2).max(16).optional(),
+  })
+  .strict()
+
+export type RewriteInput = z.infer<typeof rewriteInput>
+
 export const batchActionInput = z.discriminatedUnion('action', [
   z
     .object({

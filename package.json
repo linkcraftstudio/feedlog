@@ -20,6 +20,7 @@
     "agent:prompt": "node --import tsx scripts/preview-agent-prompt.ts",
     "agent:test": "node --env-file=.env --import tsx --test tests/agent-*.test.ts",
     "agent:search-eval": "node --env-file=.env --import tsx scripts/evaluate-agent-help-search.ts",
+    "inbox-ai:test": "node --import tsx --test tests/inbox-ai-rewrite.test.ts",
     "mcp:test": "node --import tsx --test tests/mcp*.test.ts",
     "web-source:test": "node --import tsx --test tests/web-source.test.ts tests/web-source-failure.test.ts tests/web-source-discovery.test.ts tests/web-source-data.test.ts tests/web-source-fetch.test.ts tests/web-source-storage.test.ts tests/ai-training.test.ts tests/content-chunk.test.ts tests/web-source-index-integrity.test.ts tests/web-source-concurrency.test.ts tests/knowledge-search.test.ts tests/knowledge-embedding-config.test.ts"
   },

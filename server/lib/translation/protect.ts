@@ -30,8 +30,12 @@ export function protectMarkdown(input: string): ProtectedText {
   masked = masked.replace(/`[^`\r\n]+`/g, match => stash(match))
   // 3. Markdown link / image destinations: keep `[label]` translatable, lock `(url)`
   masked = masked.replace(/\]\(([^)\s]+(?:\s+"[^"]*")?)\)/g, (_, inner: string) => `](${stash(inner)})`)
-  // 4. Remaining bare URLs
-  masked = masked.replace(/https?:\/\/[^\s<>()]+/g, match => stash(match))
+  // 4. Remaining bare URLs (ASCII URL chars only; keep trailing sentence punctuation outside token)
+  masked = masked.replace(/https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'*+,;=%]+/g, (match) => {
+    const trimmed = match.replace(/[.,;:!?]+$/, '')
+    const suffix = match.slice(trimmed.length)
+    return `${stash(trimmed)}${suffix}`
+  })
 
   return { masked, tokens }
 }

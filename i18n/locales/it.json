@@ -1496,6 +1496,34 @@
       "submittedTitle": "Il visitatore ha inviato l’email di contatto",
       "submittedBadge": "Inviata",
       "systemAuthor": "Sistema · Raccolta contatti"
+    },
+    "aiAssist": {
+      "button": "Assistente IA",
+      "rewrite": "Riscrivi",
+      "typeDraftFirst": "Scrivi prima una bozza",
+      "improve": "Migliora testo",
+      "expand": "Espandi",
+      "shorten": "Accorcia",
+      "caption": {
+        "improve": "Testo migliorato",
+        "expand": "Risposta espansa",
+        "shorten": "Risposta accorciata"
+      },
+      "loading": {
+        "improve": "Miglioramento in corso…",
+        "expand": "Espansione in corso…",
+        "shorten": "Riduzione in corso…"
+      },
+      "suggestion": "Suggerimento IA",
+      "regenerate": "Rigenera",
+      "discard": "Scarta suggerimento",
+      "unchanged": "Nessuna modifica suggerita — la tua bozza è già chiara",
+      "errors": {
+        "failed": "Impossibile riscrivere la bozza. Il testo non è cambiato.",
+        "rateLimited": "Troppe richieste di riscrittura. Riprova tra un minuto.",
+        "unconfigured": "La riscrittura IA non è configurata.",
+        "tooLong": "Il testo riscritto è troppo lungo. Prova con una bozza più breve."
+      }
     }
   },
   "mcp": {

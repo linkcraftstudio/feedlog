@@ -1496,6 +1496,34 @@
       "submittedTitle": "방문자가 연락처 이메일을 제출함",
       "submittedBadge": "제출됨",
       "systemAuthor": "시스템 · 연락처 수집"
+    },
+    "aiAssist": {
+      "button": "AI 도우미",
+      "rewrite": "다시 쓰기",
+      "typeDraftFirst": "먼저 초안을 입력하세요",
+      "improve": "표현 다듬기",
+      "expand": "내용 확장",
+      "shorten": "간결하게 줄이기",
+      "caption": {
+        "improve": "표현을 다듬었습니다",
+        "expand": "답변을 확장했습니다",
+        "shorten": "답변을 줄였습니다"
+      },
+      "loading": {
+        "improve": "표현을 다듬는 중…",
+        "expand": "내용을 확장하는 중…",
+        "shorten": "간결하게 줄이는 중…"
+      },
+      "suggestion": "AI 제안",
+      "regenerate": "다시 생성",
+      "discard": "제안 취소",
+      "unchanged": "수정할 내용이 없습니다. 현재 초안이 이미 자연스럽습니다",
+      "errors": {
+        "failed": "초안을 다시 쓰지 못했습니다. 기존 텍스트는 유지됩니다.",
+        "rateLimited": "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+        "unconfigured": "AI 다시 쓰기 기능이 설정되지 않았습니다.",
+        "tooLong": "다시 쓴 텍스트가 너무 깁니다. 더 짧은 초안으로 시도해 주세요."
+      }
     }
   },
   "mcp": {

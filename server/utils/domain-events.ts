@@ -27,6 +27,11 @@ export interface FeedLogDomainEventMap {
   'inbox.handoff': { conversationId: string; reason: import('../../shared/inbox/state').HandoffReason }
   'inbox.staff-replied': { conversationId: string; itemId: string }
   'inbox.closed': { conversationId: string; fromStatus: import('../../shared/inbox/state').InboxStatus }
+  'inbox.ai-rewritten': {
+    conversationId: string
+    action: import('../../shared/inbox/schemas').RewriteAction
+    unchanged: boolean
+  }
 
   'widget.message-received': {
     conversationId: string
@@ -75,6 +80,7 @@ const DOMAIN_EVENT_NAMES = Object.keys({
   'inbox.handoff': null,
   'inbox.staff-replied': null,
   'inbox.closed': null,
+  'inbox.ai-rewritten': null,
   'widget.message-received': null,
   'widget.message-resolved': null,
   'widget.message-processing-failed': null,

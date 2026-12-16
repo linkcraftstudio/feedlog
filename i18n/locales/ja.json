@@ -1496,6 +1496,34 @@
       "submittedTitle": "訪問者が連絡先メールを送信しました",
       "submittedBadge": "送信済み",
       "systemAuthor": "システム · 連絡先収集"
+    },
+    "aiAssist": {
+      "button": "AI アシスト",
+      "rewrite": "文章を書き直す",
+      "typeDraftFirst": "先に下書きを入力してください",
+      "improve": "表現を改善",
+      "expand": "内容を膨らませる",
+      "shorten": "簡潔にする",
+      "caption": {
+        "improve": "表現を改善しました",
+        "expand": "返信を膨らませました",
+        "shorten": "返信を簡潔にしました"
+      },
+      "loading": {
+        "improve": "表現を改善しています…",
+        "expand": "内容を膨らませています…",
+        "shorten": "簡潔にしています…"
+      },
+      "suggestion": "AI 提案",
+      "regenerate": "再生成",
+      "discard": "提案を破棄",
+      "unchanged": "変更の提案はありません。現在の下書きで十分です",
+      "errors": {
+        "failed": "下書きを書き直せませんでした。元の文章は保持されています。",
+        "rateLimited": "リクエストが多すぎます。1分ほど待ってから再試行してください。",
+        "unconfigured": "AI 書き直し機能が設定されていません。",
+        "tooLong": "書き直し後の文章が長すぎます。下書きを短くしてお試しください。"
+      }
     }
   },
   "mcp": {

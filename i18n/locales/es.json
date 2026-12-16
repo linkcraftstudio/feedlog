@@ -1496,6 +1496,34 @@
       "submittedTitle": "El visitante envió su correo de contacto",
       "submittedBadge": "Enviado",
       "systemAuthor": "Sistema · Captura de contacto"
+    },
+    "aiAssist": {
+      "button": "Asistente IA",
+      "rewrite": "Reescribir",
+      "typeDraftFirst": "Escribe un borrador primero",
+      "improve": "Mejorar redacción",
+      "expand": "Ampliar",
+      "shorten": "Acortar",
+      "caption": {
+        "improve": "Redacción mejorada",
+        "expand": "Respuesta ampliada",
+        "shorten": "Respuesta acortada"
+      },
+      "loading": {
+        "improve": "Mejorando redacción…",
+        "expand": "Ampliando…",
+        "shorten": "Acortando…"
+      },
+      "suggestion": "Sugerencia IA",
+      "regenerate": "Regenerar",
+      "discard": "Descartar sugerencia",
+      "unchanged": "No se sugieren cambios — tu borrador ya está bien",
+      "errors": {
+        "failed": "No se pudo reescribir tu borrador. Tu texto no ha cambiado.",
+        "rateLimited": "Demasiadas solicitudes de reescritura. Inténtalo en un minuto.",
+        "unconfigured": "La reescritura con IA no está configurada.",
+        "tooLong": "El texto reescrito es demasiado largo. Prueba con un borrador más corto."
+      }
     }
   },
   "mcp": {
