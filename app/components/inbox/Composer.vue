@@ -11,7 +11,9 @@ import type { Component } from 'vue'
 import { useStorage } from '@vueuse/core'
 import { toast } from 'vue-sonner'
 import ComposerToolButton from '#layers/feedlog/app/components/inbox/ComposerToolButton.vue'
+import ComposerAiAssistMenu from '#layers/feedlog/app/components/inbox/ComposerAiAssistMenu.vue'
 import ComposerTranslateMenu from '#layers/feedlog/app/components/inbox/ComposerTranslateMenu.vue'
+import type { RewriteAction } from '#layers/feedlog/shared/inbox/schemas'
 
 export interface ReplyTranslationCache {
   locale: LocaleCode
@@ -99,6 +101,7 @@ interface DraftVariant {
   resultText: string
   resultLocale: string
   stale: boolean
+  action?: RewriteAction
 }
 
 /**
@@ -114,6 +117,7 @@ interface ComposerTool {
   indicator?: boolean
   loading?: boolean
   disabled?: boolean
+  dropdown?: boolean
   run?: () => void
   menu?: Component
   menuProps?: Record<string, unknown>
@@ -138,6 +142,9 @@ const targetLabel = computed(() => targetTranslateLocale.value
 const openToolMenu = ref<string | null>(null)
 const pendingTranslation = shallowRef<AbortController | null>(null)
 const translatingDraft = computed(() => pendingTranslation.value !== null)
+const pendingRewrite = shallowRef<AbortController | null>(null)
+const rewritingAction = ref<RewriteAction | null>(null)
+const rewritingDraft = computed(() => pendingRewrite.value !== null)
 const draftVariant = ref<DraftVariant | null>(null)
 const activeView = ref<'original' | 'result'>('original')
 let replacingWholeResult = false
@@ -146,7 +153,15 @@ function cancelDraftTranslation() {
   pendingTranslation.value?.abort()
   pendingTranslation.value = null
 }
-onBeforeUnmount(cancelDraftTranslation)
+function cancelDraftRewrite() {
+  pendingRewrite.value?.abort()
+  pendingRewrite.value = null
+  rewritingAction.value = null
+}
+onBeforeUnmount(() => {
+  cancelDraftTranslation()
+  cancelDraftRewrite()
+})
 
 const displayedReplyText = computed(() =>
   draftVariant.value && activeView.value === 'result'
@@ -157,14 +172,22 @@ const sendable = computed(() => !!displayedReplyText.value.trim() || props.image
 
 watch(() => props.conversation.id, () => {
   cancelDraftTranslation()
+  cancelDraftRewrite()
   draftVariant.value = null
   activeView.value = 'original'
   openToolMenu.value = null
 })
 
+watch(canTypeReply, (ok) => {
+  if (!ok) {
+    cancelDraftTranslation()
+    cancelDraftRewrite()
+  }
+})
+
 watch(targetTranslateLocale, (target, prev) => {
   if (prev && prev !== target) cancelDraftTranslation()
-  if (draftVariant.value && draftVariant.value.resultLocale !== target) {
+  if (draftVariant.value?.toolId === 'translate' && draftVariant.value.resultLocale !== target) {
     draftVariant.value = null
     activeView.value = 'original'
   }
@@ -180,7 +203,7 @@ function dismissTranslateNudge() {
 
 const showTranslateNudge = computed(() =>
   canTypeReply.value
-  && !draftVariant.value
+  && draftVariant.value?.toolId !== 'translate'
   && isCrossLanguageConversation.value
   && (!targetTranslateLocale.value || targetTranslateLocale.value === normalizedCustomerLocale.value)
   && !props.autoTranslateReplies
@@ -271,10 +294,88 @@ watch(
   },
 )
 
+async function promoteActiveVariantToDraft() {
+  if (draftVariant.value && activeView.value === 'result' && draftVariant.value.resultText.trim()) {
+    const promoted = draftVariant.value.resultText.trim()
+    emit('update:replyDraft', promoted)
+    draftVariant.value = null
+    activeView.value = 'original'
+    await nextTick()
+  }
+}
+
+async function runRewrite(action: RewriteAction, fromOriginal = false) {
+  if (!canTypeReply.value || rewritingDraft.value || translatingDraft.value || props.sending) return
+  if (!fromOriginal) {
+    await promoteActiveVariantToDraft()
+  }
+  const sourceText = props.replyDraft.trim()
+  if (!sourceText) return
+  const conversationId = props.conversation.id
+  const hadReplyFocus = import.meta.client && document.activeElement === replyInput.value
+  const request = new AbortController()
+  openToolMenu.value = null
+  pendingRewrite.value = request
+  rewritingAction.value = action
+  try {
+    const res = await useApiFetch<{ text: string; unchanged: boolean }>(
+      `/api/admin/inbox/conversations/${conversationId}/rewrite`,
+      {
+        method: 'POST',
+        signal: request.signal,
+        body: { action, text: sourceText, workingLocale: effectiveWorkingLocale.value },
+      },
+    )
+    const rewritten = (res.text ?? '').trim()
+    if (!rewritten || request.signal.aborted || !canTypeReply.value || props.conversation.id !== conversationId || props.replyDraft.trim() !== sourceText) return
+    if (res.unchanged || rewritten === sourceText) {
+      draftVariant.value = null
+      activeView.value = 'original'
+      toast(t('inbox.aiAssist.unchanged'))
+      return
+    }
+    draftVariant.value = {
+      toolId: 'ai-rewrite',
+      icon: 'lucide:sparkles',
+      caption: t(`inbox.aiAssist.caption.${action}`),
+      label: t('inbox.aiAssist.suggestion'),
+      originalText: sourceText,
+      originalLocale: null,
+      resultText: rewritten,
+      resultLocale: '',
+      stale: false,
+      action,
+    }
+    activeView.value = 'result'
+    if (hadReplyFocus && document.activeElement !== replyInput.value) {
+      focusReply()
+    }
+  } catch (e: unknown) {
+    if (!request.signal.aborted) {
+      const code = (e as { data?: { data?: { code?: string }; code?: string } })?.data?.data?.code
+        ?? (e as { data?: { code?: string } })?.data?.code
+      const key = code === 'rate_limited'
+        ? 'inbox.aiAssist.errors.rateLimited'
+        : code === 'ai_assist_unconfigured'
+          ? 'inbox.aiAssist.errors.unconfigured'
+          : code === 'rewrite_too_long'
+            ? 'inbox.aiAssist.errors.tooLong'
+            : 'inbox.aiAssist.errors.failed'
+      toast.error(t(key))
+    }
+  } finally {
+    if (pendingRewrite.value === request) {
+      pendingRewrite.value = null
+      rewritingAction.value = null
+    }
+  }
+}
+
 function rerunVariant() {
   const variant = draftVariant.value
   if (!variant) return
   if (variant.toolId === 'translate') void runTranslateDraft()
+  else if (variant.toolId === 'ai-rewrite' && variant.action) void runRewrite(variant.action, true)
 }
 
 function discardVariant(event?: MouseEvent) {
@@ -294,6 +395,7 @@ function beforeReplyInput(event: InputEvent) {
 
 function handleReplyInput(val: string) {
   cancelDraftTranslation()
+  cancelDraftRewrite()
   const newDraft = replacingWholeResult || !val.trim()
   replacingWholeResult = false
   if (!newDraft && draftVariant.value && activeView.value === 'result') {
@@ -312,7 +414,10 @@ function handleReplyInput(val: string) {
 }
 
 async function submitReply() {
-  if (!canTypeReply.value || !sendable.value || props.uploading || props.sending || translatingDraft.value) return
+  if (!canTypeReply.value || !sendable.value || props.uploading || props.sending || translatingDraft.value || rewritingDraft.value) return
+  if (draftVariant.value?.toolId === 'ai-rewrite' && activeView.value === 'result' && props.autoTranslateReplies && targetTranslateLocale.value) {
+    await promoteActiveVariantToDraft()
+  }
   if (
     props.autoTranslateReplies
     && targetTranslateLocale.value
@@ -346,25 +451,44 @@ const composerTools = computed<ComposerTool[]>(() => [
     run: () => fileInput.value?.click(),
   },
   {
+    id: 'ai-assist',
+    icon: 'lucide:sparkles',
+    label: t('inbox.aiAssist.button'),
+    active: draftVariant.value?.toolId === 'ai-rewrite',
+    loading: rewritingDraft.value,
+    disabled: props.sending || translatingDraft.value,
+    dropdown: true,
+    menu: ComposerAiAssistMenu,
+    menuProps: {
+      disabled: !displayedReplyText.value.trim() || rewritingDraft.value || translatingDraft.value || props.sending,
+      onSelect: (action: RewriteAction) => void runRewrite(action),
+    },
+  },
+  {
     id: 'translate',
     icon: 'lucide:languages',
     label: translatingDraft.value ? t('multilingual.inbox.translating') : t('multilingual.editor.translate'),
     active: draftVariant.value?.toolId === 'translate',
     indicator: Boolean(props.autoTranslateReplies && targetTranslateLocale.value),
     loading: translatingDraft.value,
-    disabled: props.sending,
-    run: () => {
-      if (targetTranslateLocale.value) void runTranslateDraft()
-      else openToolMenu.value = 'translate'
+    disabled: props.sending || rewritingDraft.value,
+    run: async () => {
+      if (targetTranslateLocale.value) {
+        if (draftVariant.value?.toolId === 'ai-rewrite') await promoteActiveVariantToDraft()
+        void runTranslateDraft()
+      } else {
+        openToolMenu.value = 'translate'
+      }
     },
     menu: ComposerTranslateMenu,
     menuProps: {
       targetLocale: targetTranslateLocale.value,
       customerLocale: props.customerLocale,
       autoTranslate: Boolean(props.autoTranslateReplies),
-      onSelectTarget: (code: string) => {
+      onSelectTarget: async (code: string) => {
         selectedReplyLocale.value = code
         dismissTranslateNudge()
+        if (draftVariant.value?.toolId === 'ai-rewrite') await promoteActiveVariantToDraft()
         if (props.replyDraft.trim()) void runTranslateDraft()
       },
       onToggleAuto: (enabled: boolean) => emit('toggleAutoTranslateReplies', enabled),
@@ -376,9 +500,10 @@ const composerTools = computed<ComposerTool[]>(() => [
 const query = ref<string | null>(null)
 const activeIndex = ref(0)
 
-watch(activeMode, () => {
+watch(activeMode, (mode) => {
   openToolMenu.value = null
   query.value = null
+  if (mode === 'note') cancelDraftRewrite()
 })
 const mentionableMembers = computed(() =>
   props.members.filter((member) => member.id !== props.currentUserId && !!member.name),
@@ -661,88 +786,110 @@ defineExpose({ focusReply, focusNoteEnd, insertAt, focusTakeoverButton })
         <p v-else-if="assignedToOther" id="inbox-reply-unavailable" class="px-3 pt-2 text-xs text-muted-foreground">
           {{ t('inbox.assignedTakeoverHint', { name: assigneeName }) }}
         </p>
-        <!-- Variant header: shown after a tool rewrote the draft (translation now, AI rewrite later) -->
-        <div
-          v-if="draftVariant && canTypeReply"
-          data-testid="inbox-variant-bar"
-          class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border/70 bg-muted/35 py-1 pl-3 pr-1.5 text-[11px]"
-        >
-          <span class="inline-flex min-w-0 flex-1 items-center gap-1.5 text-muted-foreground">
-            <Icon :name="draftVariant.icon" size="13" class="shrink-0 text-primary" />
-            <span class="truncate">{{ draftVariant.caption }}</span>
-          </span>
-          <div class="flex shrink-0 items-center gap-0.5">
-            <div data-testid="inbox-view-switcher" class="inline-flex items-center rounded-md bg-background/70 p-0.5">
-              <button
-                type="button"
-                data-testid="inbox-view-original"
-                class="rounded px-2 py-0.5 font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50"
-                :class="activeView === 'original' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
-                @mousedown.prevent
-                @click="activeView = 'original'"
-              >
-                {{ t('multilingual.inbox.tabOriginal') }}
-              </button>
-              <button
-                type="button"
-                data-testid="inbox-view-result"
-                class="max-w-[140px] truncate rounded px-2 py-0.5 font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50"
-                :class="activeView === 'result' ? 'bg-card text-primary shadow-xs' : 'text-muted-foreground hover:text-foreground'"
-                @mousedown.prevent
-                @click="activeView = 'result'"
-              >
-                {{ draftVariant.label }}
-              </button>
-            </div>
+        <!-- Fixed-height editor body keeps composer height stable across variant/loading bars and tab switches -->
+        <div class="flex h-[7.5rem] min-h-0 flex-col">
+          <!-- Loading bar while AI rewrite is in progress -->
+          <div
+            v-if="rewritingAction && canTypeReply"
+            data-testid="inbox-ai-loading-bar"
+            class="flex shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-muted/35 py-1 pl-3 pr-2 text-[11px]"
+          >
+            <span class="inline-flex min-w-0 items-center gap-1.5 text-muted-foreground">
+              <Icon name="lucide:loader-2" size="13" class="shrink-0 animate-spin text-primary" />
+              <span class="truncate">{{ t(`inbox.aiAssist.loading.${rewritingAction}`) }}</span>
+            </span>
             <button
               type="button"
-              data-testid="inbox-view-retry"
-              class="grid size-6 place-items-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-45"
-              :class="draftVariant.stale ? 'text-primary hover:bg-primary/10' : 'text-muted-foreground hover:bg-secondary/70 hover:text-foreground'"
-              :disabled="translatingDraft || sending"
-              :title="t('multilingual.inbox.retryTranslate')"
-              :aria-label="t('multilingual.inbox.retryTranslate')"
+              data-testid="inbox-ai-cancel"
+              class="shrink-0 rounded-md border border-border bg-card px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground"
               @mousedown.prevent
-              @click="rerunVariant"
+              @click="cancelDraftRewrite"
             >
-              <Icon name="lucide:rotate-cw" size="12" :class="translatingDraft ? 'animate-spin' : ''" />
-            </button>
-            <button
-              type="button"
-              data-testid="inbox-view-discard"
-              class="grid size-6 place-items-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-secondary/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
-              :title="t('multilingual.inbox.discardTranslation')"
-              :aria-label="t('multilingual.inbox.discardTranslation')"
-              @mousedown.prevent
-              @click="discardVariant($event)"
-            >
-              <Icon name="lucide:x" size="12" />
+              {{ t('inbox.cancel') }}
             </button>
           </div>
-        </div>
-        <div class="relative flex flex-auto flex-col">
-          <textarea
-            ref="replyInput"
-            :value="displayedReplyText"
-            :disabled="!canTypeReply || sending"
-            :placeholder="replyPlaceholder"
-            :aria-label="t('inbox.replyPlaceholder')"
-            :aria-describedby="!canTypeReply ? 'inbox-reply-unavailable' : undefined"
-            maxlength="4000"
-            rows="3"
-            class="block min-h-16 w-full flex-auto resize-none bg-transparent px-3 py-2 text-sm leading-relaxed outline-none disabled:cursor-not-allowed disabled:opacity-50"
-            @beforeinput="beforeReplyInput"
-            @input="handleReplyInput(($event.target as HTMLTextAreaElement).value)"
-            @keydown.enter.exact="replyKey"
-            @paste="pasteImages"
-          />
+          <!-- Variant header: shown after a tool rewrote the draft (translation or AI rewrite) -->
           <div
-            v-if="!canTypeReply && !busy && !takeoverPending"
-            class="absolute inset-0 cursor-default"
-            aria-hidden="true"
-            data-inbox-reply-locked
-            @click="emit('pointTakeover')"
-          />
+            v-else-if="draftVariant && canTypeReply"
+            data-testid="inbox-variant-bar"
+            class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border/70 bg-muted/35 py-1 pl-3 pr-1.5 text-[11px]"
+          >
+            <span class="inline-flex min-w-0 flex-1 items-center gap-1.5 text-muted-foreground">
+              <Icon :name="draftVariant.icon" size="13" class="shrink-0 text-primary" />
+              <span class="truncate">{{ draftVariant.caption }}</span>
+            </span>
+            <div class="flex shrink-0 items-center gap-0.5">
+              <div data-testid="inbox-view-switcher" class="inline-flex items-center rounded-md bg-background/70 p-0.5">
+                <button
+                  type="button"
+                  data-testid="inbox-view-original"
+                  class="rounded px-2 py-0.5 font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50"
+                  :class="activeView === 'original' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+                  @mousedown.prevent
+                  @click="activeView = 'original'"
+                >
+                  {{ t('multilingual.inbox.tabOriginal') }}
+                </button>
+                <button
+                  type="button"
+                  data-testid="inbox-view-result"
+                  class="max-w-[140px] truncate rounded px-2 py-0.5 font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50"
+                  :class="activeView === 'result' ? 'bg-card text-primary shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+                  @mousedown.prevent
+                  @click="activeView = 'result'"
+                >
+                  {{ draftVariant.label }}
+                </button>
+              </div>
+              <button
+                type="button"
+                data-testid="inbox-view-retry"
+                class="grid size-6 place-items-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-45"
+                :class="draftVariant.stale ? 'text-primary hover:bg-primary/10' : 'text-muted-foreground hover:bg-secondary/70 hover:text-foreground'"
+                :disabled="translatingDraft || rewritingDraft || sending"
+                :title="draftVariant.toolId === 'ai-rewrite' ? t('inbox.aiAssist.regenerate') : t('multilingual.inbox.retryTranslate')"
+                :aria-label="draftVariant.toolId === 'ai-rewrite' ? t('inbox.aiAssist.regenerate') : t('multilingual.inbox.retryTranslate')"
+                @mousedown.prevent
+                @click="rerunVariant"
+              >
+                <Icon name="lucide:rotate-cw" size="12" :class="translatingDraft || rewritingDraft ? 'animate-spin' : ''" />
+              </button>
+              <button
+                type="button"
+                data-testid="inbox-view-discard"
+                class="grid size-6 place-items-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-secondary/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+                :title="draftVariant.toolId === 'ai-rewrite' ? t('inbox.aiAssist.discard') : t('multilingual.inbox.discardTranslation')"
+                :aria-label="draftVariant.toolId === 'ai-rewrite' ? t('inbox.aiAssist.discard') : t('multilingual.inbox.discardTranslation')"
+                @mousedown.prevent
+                @click="discardVariant($event)"
+              >
+                <Icon name="lucide:x" size="12" />
+              </button>
+            </div>
+          </div>
+          <div class="relative flex min-h-0 flex-1 flex-col">
+            <textarea
+              ref="replyInput"
+              :value="displayedReplyText"
+              :disabled="!canTypeReply || sending || rewritingDraft"
+              :placeholder="replyPlaceholder"
+              :aria-label="t('inbox.replyPlaceholder')"
+              :aria-describedby="!canTypeReply ? 'inbox-reply-unavailable' : undefined"
+              maxlength="4000"
+              class="block min-h-0 w-full flex-1 resize-none overflow-y-auto bg-transparent px-3 py-2 text-sm leading-relaxed outline-none disabled:cursor-not-allowed disabled:opacity-50"
+              @beforeinput="beforeReplyInput"
+              @input="handleReplyInput(($event.target as HTMLTextAreaElement).value)"
+              @keydown.enter.exact="replyKey"
+              @paste="pasteImages"
+            />
+            <div
+              v-if="!canTypeReply && !busy && !takeoverPending"
+              class="absolute inset-0 cursor-default"
+              aria-hidden="true"
+              data-inbox-reply-locked
+              @click="emit('pointTakeover')"
+            />
+          </div>
         </div>
         <div v-if="images.length || uploading" class="flex gap-2 overflow-x-auto px-3 pb-2">
           <div
@@ -780,7 +927,25 @@ defineExpose({ focusReply, focusNoteEnd, insertAt, focusTakeoverButton })
               @change="pickFiles"
             >
             <template v-for="tool in composerTools" :key="tool.id">
-              <div v-if="tool.menu" class="inline-flex items-center rounded-md hover:bg-secondary/60">
+              <DropdownMenu
+                v-if="tool.menu && tool.dropdown"
+                :open="openToolMenu === tool.id"
+                @update:open="(open: boolean) => (openToolMenu = open ? tool.id : null)"
+              >
+                <DropdownMenuTrigger as-child>
+                  <ComposerToolButton
+                    :data-testid="`inbox-tool-${tool.id}`"
+                    :text="tool.label"
+                    :icon="tool.icon"
+                    :label="tool.label"
+                    :active="tool.active"
+                    :loading="tool.loading"
+                    :disabled="tool.disabled"
+                  />
+                </DropdownMenuTrigger>
+                <component :is="tool.menu" v-bind="tool.menuProps" />
+              </DropdownMenu>
+              <div v-else-if="tool.menu" class="inline-flex items-center rounded-md hover:bg-secondary/60">
                 <ComposerToolButton
                   :data-testid="`inbox-tool-${tool.id}`"
                   :text="tool.label"
@@ -834,7 +999,7 @@ defineExpose({ focusReply, focusNoteEnd, insertAt, focusTakeoverButton })
             <div
               class="inline-flex max-w-full items-stretch rounded-md"
               :class="[
-                canTypeReply && (sending || uploading || !sendable) ? 'opacity-50' : '',
+                canTypeReply && (sending || uploading || rewritingDraft || !sendable) ? 'opacity-50' : '',
                 takeoverPulse && 'inbox-takeover-pulse',
               ]"
               data-inbox-send
@@ -882,7 +1047,7 @@ defineExpose({ focusReply, focusNoteEnd, insertAt, focusTakeoverButton })
                   variant="default"
                   size="sm"
                   class="h-9 min-w-0 flex-1 gap-1.5 rounded-r-none text-xs disabled:opacity-100"
-                  :disabled="!canTypeReply || sending || uploading || !sendable"
+                  :disabled="!canTypeReply || sending || uploading || rewritingDraft || !sendable"
                 >
                   <Icon :name="sending ? 'lucide:loader-2' : 'lucide:send'" size="14" :class="sending ? 'animate-spin' : ''" />
                   {{ t(deliveryMode === 'immediate' ? 'inbox.deliveryImmediate' : 'inbox.deliveryAuto') }}
@@ -894,7 +1059,7 @@ defineExpose({ focusReply, focusNoteEnd, insertAt, focusTakeoverButton })
                       variant="default"
                       size="sm"
                       class="h-9 w-8 rounded-l-none border-l border-primary-foreground/25 px-0 disabled:opacity-100"
-                      :disabled="!canTypeReply || sending || uploading"
+                      :disabled="!canTypeReply || sending || uploading || rewritingDraft"
                       :title="t('inbox.deliveryMode')"
                       :aria-label="t('inbox.deliveryMode')"
                     >

@@ -1496,6 +1496,34 @@
       "submittedTitle": "訪客已提交聯絡信箱",
       "submittedBadge": "已提交",
       "systemAuthor": "系統 · 聯絡資訊收集"
+    },
+    "aiAssist": {
+      "button": "AI 輔助",
+      "rewrite": "潤飾與改寫",
+      "typeDraftFirst": "輸入內容後可用",
+      "improve": "優化表達",
+      "expand": "擴寫回覆",
+      "shorten": "精簡內容",
+      "caption": {
+        "improve": "已優化表達",
+        "expand": "已擴寫回覆",
+        "shorten": "已精簡內容"
+      },
+      "loading": {
+        "improve": "正在優化表達…",
+        "expand": "正在擴寫回覆…",
+        "shorten": "正在精簡內容…"
+      },
+      "suggestion": "AI 建議",
+      "regenerate": "重新產生",
+      "discard": "放棄建議",
+      "unchanged": "未偵測到需要修改的內容，目前草稿已相當通順",
+      "errors": {
+        "failed": "改寫失敗，原草稿未受影響。",
+        "rateLimited": "改寫請求過於頻繁，請稍後再試。",
+        "unconfigured": "尚未設定 AI 改寫服務。",
+        "tooLong": "改寫結果超出字數上限，請縮短草稿後重試。"
+      }
     }
   },
   "mcp": {

@@ -1496,6 +1496,34 @@
       "submittedTitle": "Besucher hat Kontakt-E-Mail gesendet",
       "submittedBadge": "Gesendet",
       "systemAuthor": "System · Kontakterfassung"
+    },
+    "aiAssist": {
+      "button": "KI-Assistent",
+      "rewrite": "Umschreiben",
+      "typeDraftFirst": "Zuerst Entwurf eingeben",
+      "improve": "Formulierung verbessern",
+      "expand": "Erweitern",
+      "shorten": "Kürzen",
+      "caption": {
+        "improve": "Formulierung verbessert",
+        "expand": "Antwort erweitert",
+        "shorten": "Antwort gekürzt"
+      },
+      "loading": {
+        "improve": "Formulierung wird verbessert…",
+        "expand": "Wird erweitert…",
+        "shorten": "Wird gekürzt…"
+      },
+      "suggestion": "KI-Vorschlag",
+      "regenerate": "Neu generieren",
+      "discard": "Vorschlag verwerfen",
+      "unchanged": "Keine Änderungen vorgeschlagen — Ihr Entwurf sieht bereits gut aus",
+      "errors": {
+        "failed": "Entwurf konnte nicht umgeschrieben werden. Ihr Text blieb unverändert.",
+        "rateLimited": "Zu viele Anfragen. Bitte versuchen Sie es in einer Minute erneut.",
+        "unconfigured": "KI-Umschreiben ist nicht konfiguriert.",
+        "tooLong": "Der umgeschriebene Text ist zu lang. Versuchen Sie einen kürzeren Entwurf."
+      }
     }
   },
   "mcp": {

@@ -1496,6 +1496,34 @@
       "submittedTitle": "Visitante enviou e-mail de contato",
       "submittedBadge": "Enviado",
       "systemAuthor": "Sistema · Coleta de contato"
+    },
+    "aiAssist": {
+      "button": "Assistente IA",
+      "rewrite": "Reescrever",
+      "typeDraftFirst": "Digite um rascunho primeiro",
+      "improve": "Melhorar texto",
+      "expand": "Expandir",
+      "shorten": "Encurtar",
+      "caption": {
+        "improve": "Texto melhorado",
+        "expand": "Resposta expandida",
+        "shorten": "Resposta encurtada"
+      },
+      "loading": {
+        "improve": "Melhorando texto…",
+        "expand": "Expandindo…",
+        "shorten": "Encurtando…"
+      },
+      "suggestion": "Sugestão IA",
+      "regenerate": "Regenerar",
+      "discard": "Descartar sugestão",
+      "unchanged": "Nenhuma alteração sugerida — seu rascunho já está bom",
+      "errors": {
+        "failed": "Não foi possível reescrever seu rascunho. Seu texto não foi alterado.",
+        "rateLimited": "Muitas solicitações de reescrita. Tente novamente em um minuto.",
+        "unconfigured": "A reescrita com IA não está configurada.",
+        "tooLong": "O texto reescrito é muito longo. Tente um rascunho mais curto."
+      }
     }
   },
   "mcp": {

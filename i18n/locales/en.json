@@ -1496,7 +1496,35 @@
     "noticeUnassignedMemberRemoved": "{previous} was unassigned after leaving the workspace.",
     "noticeUnassignedMemberSuspended": "{previous} was unassigned because their seat was suspended.",
     "noticeResumed": "{name} resumed this conversation.",
-    "noticeResumedTimeout": "Snooze timer expired; conversation reopened."
+    "noticeResumedTimeout": "Snooze timer expired; conversation reopened.",
+    "aiAssist": {
+      "button": "AI Assist",
+      "rewrite": "Rewrite",
+      "typeDraftFirst": "Type a draft first",
+      "improve": "Improve writing",
+      "expand": "Expand",
+      "shorten": "Make shorter",
+      "caption": {
+        "improve": "Improved writing",
+        "expand": "Expanded reply",
+        "shorten": "Shortened reply"
+      },
+      "loading": {
+        "improve": "Improving writing…",
+        "expand": "Expanding…",
+        "shorten": "Shortening…"
+      },
+      "suggestion": "AI suggestion",
+      "regenerate": "Regenerate",
+      "discard": "Discard suggestion",
+      "unchanged": "No changes suggested — your draft already looks good",
+      "errors": {
+        "failed": "Couldn't rewrite your draft. Your text is unchanged.",
+        "rateLimited": "Too many rewrite requests. Try again in a minute.",
+        "unconfigured": "AI rewrite isn't configured.",
+        "tooLong": "The rewritten text is too long. Try a shorter draft."
+      }
+    }
   },
   "mcp": {
     "subtitle": "Connect AI applications to FeedLog.",

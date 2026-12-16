@@ -1496,6 +1496,34 @@
       "submittedTitle": "Khách đã gửi email liên hệ",
       "submittedBadge": "Đã gửi",
       "systemAuthor": "Hệ thống · Thu thập liên hệ"
+    },
+    "aiAssist": {
+      "button": "Trợ lý AI",
+      "rewrite": "Viết lại",
+      "typeDraftFirst": "Hãy nhập bản nháp trước",
+      "improve": "Cải thiện câu chữ",
+      "expand": "Mở rộng",
+      "shorten": "Rút gọn",
+      "caption": {
+        "improve": "Đã cải thiện câu chữ",
+        "expand": "Đã mở rộng phản hồi",
+        "shorten": "Đã rút gọn phản hồi"
+      },
+      "loading": {
+        "improve": "Đang cải thiện câu chữ…",
+        "expand": "Đang mở rộng…",
+        "shorten": "Đang rút gọn…"
+      },
+      "suggestion": "Gợi ý AI",
+      "regenerate": "Tạo lại",
+      "discard": "Bỏ gợi ý",
+      "unchanged": "Không có đề xuất chỉnh sửa — bản nháp của bạn đã ổn",
+      "errors": {
+        "failed": "Không thể viết lại bản nháp. Văn bản của bạn vẫn giữ nguyên.",
+        "rateLimited": "Quá nhiều yêu cầu viết lại. Hãy thử lại sau một phút.",
+        "unconfigured": "Chưa cấu hình tính năng viết lại bằng AI.",
+        "tooLong": "Văn bản sau khi viết lại quá dài. Hãy thử bản nháp ngắn hơn."
+      }
     }
   },
   "mcp": {
