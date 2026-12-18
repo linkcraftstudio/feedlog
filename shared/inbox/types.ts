@@ -29,6 +29,7 @@ export interface InboxConversation {
   customerLocale?: string | null
   latestItemId?: string | null
   translatedPreview?: string | null
+  translatedPreviewLocale?: string | null
   assignee: InboxAssignee | null
   hasUnreadMention?: boolean
 }

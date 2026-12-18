@@ -5,6 +5,7 @@ import { eq, and, desc, asc, sql, inArray } from 'drizzle-orm'
 import { post, user, vote, conversation } from '../db/schemas'
 import {
   computeTranslationHash,
+  fillStaticSamplePostTranslations,
   readCachedTranslations,
   translateWithCache,
   type CachedTranslationEntry,
@@ -55,13 +56,14 @@ async function hydratePostTranslations(
       },
     ).catch(() => new Map())
   }
-  return readCachedTranslations(
+  const cached = await readCachedTranslations(
     db,
     'post',
     rows.map(r => r.id),
     targetLocale,
     new Map(rows.map(r => [r.id, computeTranslationHash({ title: r.title, content: r.content })])),
-  ).catch(() => new Map())
+  ).catch(() => new Map<string, CachedTranslationEntry>())
+  return fillStaticSamplePostTranslations(cached, rows, targetLocale)
 }
 
 export async function listPublicFeedback(

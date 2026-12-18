@@ -20,6 +20,7 @@ import {
   resolveMessageLanguageState,
   showsWorkingTranslation,
 } from '#layers/feedlog/shared/utils/inbox-message-translation'
+import { applyLocalizedSamplePrefix } from '#layers/feedlog/shared/utils/sample-prefix'
 import { selectFallbackWindowBatches, selectWindowedBatches, type WindowedElementRect } from '#layers/feedlog/app/utils/viewport-window'
 import type {
   InboxBatchResult,
@@ -248,7 +249,10 @@ function partsToPreview(parts: Content['parts']): string | null {
 }
 
 function rowPreviewText(row: InboxConversation): string {
-  if (memberPref.autoTranslateIncoming && row.translatedPreview) return row.translatedPreview
+  if (memberPref.autoTranslateIncoming && row.translatedPreview) {
+    const previewLocale = row.translatedPreviewLocale ?? workingLocale.value
+    return applyLocalizedSamplePrefix(row.previewText, row.translatedPreview, previewLocale, 140)
+  }
   return row.previewText || row.title || t('inbox.title')
 }
 
@@ -356,7 +360,10 @@ async function translateItem(itemId: string, manual = false) {
     const listRow = rows.value.find(r => r.id === convId)
     if (listRow && listRow.latestItemId === itemId && workingLocale.value === targetLocale) {
       const preview = partsToPreview(hit.translatedParts)
-      if (preview) listRow.translatedPreview = preview
+      if (preview) {
+        listRow.translatedPreview = preview
+        listRow.translatedPreviewLocale = targetLocale
+      }
     }
   } catch {
     toast.error(t('inbox.operationFailed'))
@@ -416,7 +423,10 @@ async function autoTranslateVisibleItems() {
         const listRow = rows.value.find(r => r.id === convId)
         if (listRow && listRow.latestItemId === itemId) {
           const preview = partsToPreview(hit.translatedParts)
-          if (preview) listRow.translatedPreview = preview
+          if (preview) {
+            listRow.translatedPreview = preview
+            listRow.translatedPreviewLocale = targetLocale
+          }
         }
       }
     } catch {
@@ -479,6 +489,7 @@ async function autoTranslateListPreviews() {
         const targetRow = rows.value.find(r => r.id === p.convId)
         if (!targetRow || targetRow.latestItemId !== p.itemId) continue
         targetRow.translatedPreview = updated.translatedPreview
+        targetRow.translatedPreviewLocale = updated.translatedPreviewLocale ?? targetLocale
         if (updated.customerLocale) {
           targetRow.customerLocale = updated.customerLocale
         }
@@ -862,7 +873,7 @@ const threadTitle = computed(() => {
       .split(/\r?\n/)[0]
       ?.replace(/\s+/g, ' ')
       .trim()
-    if (line) return line.length > 120 ? `${line.slice(0, 120)}…` : line
+    if (line) return applyLocalizedSamplePrefix(conv.title, line, workingLocale.value, 120)
   }
   return conv.title || t('inbox.title')
 })

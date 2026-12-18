@@ -3,7 +3,12 @@ export {
   runWithConcurrency,
   splitMarkdownChunks,
 } from './chunk'
-export { protectMarkdown, restoreMarkdown, type ProtectedText, type RestoredText } from './protect'
+export { protectMarkdown, restoreMarkdown, type ProtectedText, type ProtectMarkdownOptions, type RestoredText } from './protect'
+export {
+  fillStaticSamplePostTranslations,
+  resolveStaticSampleTranslation,
+  type StaticSampleTranslationResult,
+} from './sample-static'
 export { Singleflight } from './singleflight'
 export {
   TranslationError,

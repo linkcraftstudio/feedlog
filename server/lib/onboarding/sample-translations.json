@@ -1,0 +1,302 @@
+{
+  "feedback": {
+    "csvExport": {
+      "en": {
+        "title": "[Sample] Export reports to CSV",
+        "content": "Our finance team needs the raw numbers behind reports every month. Today reports can only be downloaded as PDF or PNG, so they copy the figures by hand.\n\nPlease add a CSV export option for reports."
+      },
+      "zh": {
+        "title": "[示例] 将报表导出为 CSV",
+        "content": "我们的财务团队每个月都需要报表背后的原始数据。目前报表只能下载为 PDF 或 PNG，他们不得不手动抄录数字。\n\n请为报表增加 CSV 导出选项。"
+      },
+      "zh-TW": {
+        "title": "[範例] 將報表匯出為 CSV",
+        "content": "我們的財務團隊每個月都需要報表背後的原始數據。目前報表只能下載為 PDF 或 PNG，他們不得不手動抄錄數字。\n\n請為報表新增 CSV 匯出選項。"
+      },
+      "ja": {
+        "title": "[サンプル] レポートを CSV にエクスポート",
+        "content": "経理チームでは毎月レポートの元データとなる数値が必要です。現在はレポートを PDF または PNG でしかダウンロードできないため、手作業で数値を転記しています。\n\nレポートの CSV エクスポート機能を追加してください。"
+      },
+      "ko": {
+        "title": "[샘플] 보고서를 CSV로 내보내기",
+        "content": "저희 재무팀은 매달 보고서의 원본 수치가 필요합니다. 현재는 보고서를 PDF 또는 PNG로만 다운로드할 수 있어 수치를 수작업으로 옮겨 적고 있습니다.\n\n보고서에 CSV 내보내기 옵션을 추가해 주세요."
+      },
+      "es": {
+        "title": "[Ejemplo] Exportar informes a CSV",
+        "content": "Nuestro equipo de finanzas necesita los datos sin procesar de los informes cada mes. Actualmente los informes solo se pueden descargar en PDF o PNG, así que tienen que copiar las cifras a mano.\n\nPor favor, añadan una opción para exportar informes a CSV."
+      },
+      "fr": {
+        "title": "[Exemple] Exporter les rapports au format CSV",
+        "content": "Notre équipe financière a besoin des données brutes des rapports chaque mois. Aujourd'hui, les rapports ne peuvent être téléchargés qu'en PDF ou PNG, elle doit donc recopier les chiffres à la main.\n\nVeuillez ajouter une option d'export CSV pour les rapports."
+      },
+      "de": {
+        "title": "[Beispiel] Berichte als CSV exportieren",
+        "content": "Unser Finanzteam benötigt jeden Monat die Rohdaten hinter den Berichten. Derzeit können Berichte nur als PDF oder PNG heruntergeladen werden, sodass die Zahlen von Hand abgetippt werden müssen.\n\nBitte fügen Sie eine CSV-Exportoption für Berichte hinzu."
+      },
+      "pt": {
+        "title": "[Exemplo] Exportar relatórios para CSV",
+        "content": "Nossa equipe financeira precisa dos números brutos dos relatórios todos os meses. Hoje os relatórios só podem ser baixados em PDF ou PNG, então eles copiam os valores manualmente.\n\nPor favor, adicionem uma opção de exportação em CSV para relatórios."
+      },
+      "ru": {
+        "title": "[Пример] Экспорт отчётов в CSV",
+        "content": "Нашему финансовому отделу каждый месяц нужны исходные данные из отчётов. Сейчас отчёты можно скачать только в PDF или PNG, поэтому цифры приходится переписывать вручную.\n\nПожалуйста, добавьте возможность экспорта отчётов в CSV."
+      },
+      "it": {
+        "title": "[Esempio] Esportare i report in CSV",
+        "content": "Il nostro team finanziario ha bisogno ogni mese dei dati grezzi alla base dei report. Attualmente i report possono essere scaricati solo in PDF o PNG, quindi devono copiare i numeri a mano.\n\nPer favore, aggiungete un'opzione di esportazione in CSV per i report."
+      },
+      "vi": {
+        "title": "[Mẫu] Xuất báo cáo ra CSV",
+        "content": "Nhóm tài chính của chúng tôi cần số liệu thô phía sau các báo cáo mỗi tháng. Hiện tại báo cáo chỉ có thể tải xuống dưới dạng PDF hoặc PNG, nên họ phải nhập lại số liệu bằng tay.\n\nVui lòng thêm tùy chọn xuất báo cáo ra CSV."
+      }
+    },
+    "lateEmails": {
+      "en": {
+        "title": "[Sample] Comment notification emails arrive late",
+        "content": "Email notifications for new comments arrive 10–15 minutes after the comment is posted. In-app notifications show up right away, so the delay seems to be in email delivery."
+      },
+      "zh": {
+        "title": "[示例] 评论通知邮件送达延迟",
+        "content": "新评论的邮件通知会在评论发布后 10–15 分钟才收到。应用内通知是即时显示的，因此延迟似乎出在邮件投递环节。"
+      },
+      "zh-TW": {
+        "title": "[範例] 評論通知郵件送達延遲",
+        "content": "新評論的電子郵件通知會在評論發佈後 10–15 分鐘才收到。應用程式內通知會立即顯示，因此延遲似乎出在郵件寄送環節。"
+      },
+      "ja": {
+        "title": "[サンプル] コメント通知メールの到着が遅れる",
+        "content": "新しいコメントのメール通知は、コメントが投稿されてから 10–15 分後に届きます。アプリ内通知はすぐに表示されるため、メール配信に遅延が発生しているようです。"
+      },
+      "ko": {
+        "title": "[샘플] 댓글 알림 이메일이 늦게 도착합니다",
+        "content": "새 댓글에 대한 이메일 알림이 댓글 작성 후 10–15분 뒤에 도착합니다. 앱 내 알림은 즉시 표시되는 것으로 보아 이메일 전송 단계에서 지연이 발생하는 것 같습니다."
+      },
+      "es": {
+        "title": "[Ejemplo] Los correos de notificación de comentarios llegan tarde",
+        "content": "Las notificaciones por correo de nuevos comentarios llegan 10–15 minutos después de publicarse el comentario. Las notificaciones en la aplicación aparecen de inmediato, así que el retraso parece estar en la entrega de correos."
+      },
+      "fr": {
+        "title": "[Exemple] Les e-mails de notification de commentaire arrivent en retard",
+        "content": "Les notifications par e-mail pour les nouveaux commentaires arrivent 10–15 minutes après la publication du commentaire. Les notifications dans l'application apparaissent immédiatement, le délai semble donc venir de l'envoi des e-mails."
+      },
+      "de": {
+        "title": "[Beispiel] E-Mail-Benachrichtigungen für Kommentare kommen verspätet an",
+        "content": "E-Mail-Benachrichtigungen für neue Kommentare treffen 10–15 Minuten nach dem Veröffentlichen des Kommentars ein. In-App-Benachrichtigungen erscheinen sofort, daher scheint die Verzögerung bei der E-Mail-Zustellung zu liegen."
+      },
+      "pt": {
+        "title": "[Exemplo] Os e-mails de notificação de comentários chegam atrasados",
+        "content": "As notificações por e-mail de novos comentários chegam 10–15 minutos após a publicação do comentário. As notificações no aplicativo aparecem na hora, então o atraso parece estar na entrega de e-mails."
+      },
+      "ru": {
+        "title": "[Пример] Письма с уведомлениями о комментариях приходят с задержкой",
+        "content": "Уведомления по электронной почте о новых комментариях приходят через 10–15 минут после публикации комментария. Уведомления в приложении появляются сразу, поэтому задержка, похоже, связана с доставкой писем."
+      },
+      "it": {
+        "title": "[Esempio] Le email di notifica dei commenti arrivano in ritardo",
+        "content": "Le notifiche via email per i nuovi commenti arrivano 10–15 minuti dopo la pubblicazione del commento. Le notifiche in-app compaiono subito, quindi il ritardo sembra riguardare l'invio delle email."
+      },
+      "vi": {
+        "title": "[Mẫu] Email thông báo bình luận đến muộn",
+        "content": "Thông báo qua email cho bình luận mới đến sau khi bình luận được đăng 10–15 phút. Thông báo trong ứng dụng hiển thị ngay lập tức, nên độ trễ có vẻ nằm ở khâu gửi email."
+      }
+    }
+  },
+  "messages": {
+    "emma_1": {
+      "en": "How long does a refund take to show up on my card?",
+      "zh": "退款需要多久才能显示在我的银行卡账单上？",
+      "zh-TW": "退款需要多久才會顯示在我的信用卡帳單上？",
+      "ja": "返金がカード明細に反映されるまでどのくらいかかりますか？",
+      "ko": "환불 금액이 카드에 반영되기까지 얼마나 걸리나요?",
+      "es": "¿Cuánto tarda un reembolso en aparecer en mi tarjeta?",
+      "fr": "Combien de temps faut-il pour qu'un remboursement apparaisse sur ma carte ?",
+      "de": "Wie lange dauert es, bis eine Rückerstattung auf meiner Karte erscheint?",
+      "pt": "Quanto tempo um reembolso leva para aparecer no meu cartão?",
+      "ru": "Сколько времени занимает зачисление возврата на карту?",
+      "it": "Quanto tempo impiega un rimborso ad apparire sulla mia carta?",
+      "vi": "Mất bao lâu để khoản hoàn tiền hiển thị trên thẻ của tôi?"
+    },
+    "emma_2": {
+      "en": "Refunds go back to the original payment method. Once a refund is issued, it usually appears on your statement within 5–10 business days, depending on your bank.",
+      "zh": "退款会退回至原付款方式。退款发出后，通常会在 5–10 个工作日内显示在您的账单上，具体取决于您的银行。",
+      "zh-TW": "退款會退回至原付款方式。退款發出後，通常會在 5–10 個工作天內顯示在您的帳單上，具體取決於您的銀行。",
+      "ja": "返金は元の支払い方法に戻されます。返金手続き完了後、ご利用の銀行によって異なりますが、通常 5–10 営業日以内に明細へ反映されます。",
+      "ko": "환불은 원래 결제 수단으로 반환됩니다. 환불이 처리되면 은행에 따라 보통 영업일 기준 5–10일 이내에 명세서에 표시됩니다.",
+      "es": "Los reembolsos se devuelven al método de pago original. Una vez emitido, suele aparecer en tu extracto en un plazo de 5–10 días hábiles, según tu banco.",
+      "fr": "Les remboursements sont effectués sur le moyen de paiement d'origine. Une fois émis, le remboursement apparaît généralement sur votre relevé sous 5–10 jours ouvrés, selon votre banque.",
+      "de": "Rückerstattungen erfolgen über die ursprüngliche Zahlungsmethode. Sobald eine Rückerstattung veranlasst wurde, erscheint sie je nach Bank in der Regel innerhalb von 5–10 Werktagen auf Ihrer Abrechnung.",
+      "pt": "Os reembolsos voltam para a forma de pagamento original. Após a emissão, geralmente aparecem na sua fatura em 5–10 dias úteis, dependendo do seu banco.",
+      "ru": "Возврат средств поступает на исходный способ оплаты. После оформления он обычно отображается в выписке в течение 5–10 рабочих дней в зависимости от вашего банка.",
+      "it": "I rimborsi vengono riaccreditati sul metodo di pagamento originale. Una volta emesso, il rimborso appare solitamente sull'estratto conto entro 5–10 giorni lavorativi, a seconda della banca.",
+      "vi": "Khoản hoàn tiền sẽ được trả về phương thức thanh toán ban đầu. Sau khi hoàn tiền được xử lý, số tiền thường hiển thị trên sao kê trong vòng 5–10 ngày làm việc, tùy vào ngân hàng của bạn."
+    },
+    "emma_3": {
+      "en": "Thanks. We were also charged twice for the Team plan this month. Can you refund the duplicate charge?",
+      "zh": "谢谢。我们这个月的 Team 套餐还被重复扣费了，能退还多扣的那一笔吗？",
+      "zh-TW": "謝謝。我們這個月的 Team 方案也被重複扣款了，可以退還重複扣的那筆費用嗎？",
+      "ja": "ありがとうございます。今月の Team プランで二重請求も発生していました。重複分を返金していただけますか？",
+      "ko": "감사합니다. 이번 달 Team 플랜 요금이 중복 결제되기도 했습니다. 중복 결제분을 환불해 주실 수 있나요?",
+      "es": "Gracias. También nos cobraron dos veces el plan Team este mes. ¿Pueden reembolsar el cargo duplicado?",
+      "fr": "Merci. Nous avons également été facturés deux fois pour le forfait Team ce mois-ci. Pouvez-vous rembourser le prélèvement en double ?",
+      "de": "Danke. Außerdem wurde uns diesen Monat der Team-Tarif doppelt berechnet. Können Sie die doppelte Abbuchung erstatten?",
+      "pt": "Obrigado. Também fomos cobrados duas vezes pelo plano Team neste mês. Vocês podem reembolsar a cobrança duplicada?",
+      "ru": "Спасибо. В этом месяце с нас также дважды списали оплату за тариф Team. Вы можете вернуть дублирующий платёж?",
+      "it": "Grazie. Questo mese ci è stato anche addebitato due volte il piano Team. Potete rimborsare l'addebito duplicato?",
+      "vi": "Cảm ơn. Tháng này chúng tôi cũng bị tính phí hai lần cho gói Team. Bạn có thể hoàn lại khoản thu trùng lặp đó không?"
+    },
+    "emma_4": {
+      "en": "Both charges are on the same day and for the same amount. The invoice numbers end in 1042 and 1043.",
+      "zh": "这两笔扣款发生在同一天，金额也相同。发票编号尾号分别是 1042 和 1043。",
+      "zh-TW": "這兩筆扣款發生在同一天，金額也相同。發票編號尾碼分別是 1042 和 1043。",
+      "ja": "2 件の請求は同じ日付で金額も同一です。請求書番号の末尾は 1042 と 1043 です。",
+      "ko": "두 결제 모두 같은 날 동일한 금액으로 청구되었습니다. 인보이스 번호 끝자리는 1042와 1043입니다.",
+      "es": "Ambos cargos son del mismo día y por el mismo importe. Los números de factura terminan en 1042 y 1043.",
+      "fr": "Les deux prélèvements datent du même jour et portent sur le même montant. Les numéros de facture se terminent par 1042 et 1043.",
+      "de": "Beide Abbuchungen erfolgten am selben Tag über denselben Betrag. Die Rechnungsnummern enden auf 1042 und 1043.",
+      "pt": "As duas cobranças são do mesmo dia e do mesmo valor. Os números das faturas terminam em 1042 e 1043.",
+      "ru": "Оба списания прошли в один день на одинаковую сумму. Номера счетов оканчиваются на 1042 и 1043.",
+      "it": "Entrambi gli addebiti sono dello stesso giorno e per lo stesso importo. I numeri di fattura terminano con 1042 e 1043.",
+      "vi": "Cả hai khoản thu đều diễn ra trong cùng một ngày và có cùng số tiền. Số hóa đơn kết thúc bằng 1042 và 1043."
+    },
+    "daniel_1": {
+      "en": "Can I export a report to CSV? Our finance team needs the raw numbers every month.",
+      "zh": "可以把报表导出为 CSV 吗？我们的财务团队每个月都需要原始数据。",
+      "zh-TW": "可以把報表匯出為 CSV 嗎？我們的財務團隊每個月都需要原始數據。",
+      "ja": "レポートを CSV にエクスポートできますか？経理チームが毎月元データの数値を必要としています。",
+      "ko": "보고서를 CSV로 내보낼 수 있나요? 저희 재무팀이 매달 원본 수치가 필요합니다.",
+      "es": "¿Puedo exportar un informe a CSV? Nuestro equipo de finanzas necesita los datos sin procesar cada mes.",
+      "fr": "Puis-je exporter un rapport au format CSV ? Notre équipe financière a besoin des données brutes chaque mois.",
+      "de": "Kann ich einen Bericht als CSV exportieren? Unser Finanzteam braucht jeden Monat die Rohdaten.",
+      "pt": "Posso exportar um relatório para CSV? Nossa equipe financeira precisa dos números brutos todos os meses.",
+      "ru": "Можно ли экспортировать отчёт в CSV? Нашему финансовому отделу каждый месяц нужны исходные цифры.",
+      "it": "Posso esportare un report in CSV? Il nostro team finanziario ha bisogno dei dati grezzi ogni mese.",
+      "vi": "Tôi có thể xuất báo cáo ra CSV không? Nhóm tài chính của chúng tôi cần số liệu thô mỗi tháng."
+    },
+    "daniel_2": {
+      "en": "Right now reports can be downloaded as PDF or PNG, or shared with a read-only link — CSV export isn't available yet. I've recorded CSV export as a feature request so the product team can see it, and you'll get an update when its status changes.",
+      "zh": "目前报表支持下载为 PDF 或 PNG，或通过只读链接分享——暂不支持 CSV 导出。我已将 CSV 导出记录为功能需求供产品团队查看，状态更新时您会收到通知。",
+      "zh-TW": "目前報表支援下載為 PDF 或 PNG，或透過唯讀連結分享——暫不支援 CSV 匯出。我已將 CSV 匯出記錄為功能需求供產品團隊查看，狀態更新時您會收到通知。",
+      "ja": "現在レポートは PDF または PNG でのダウンロード、もしくは閲覧専用リンクでの共有に対応しており、CSV エクスポートはまだ利用できません。CSV エクスポートを機能リクエストとして登録しましたので、プロダクトチームに共有され、ステータスが変わると通知が届きます。",
+      "ko": "현재 보고서는 PDF나 PNG로 다운로드하거나 읽기 전용 링크로 공유할 수 있으며, CSV 내보내기는 아직 지원되지 않습니다. 제품팀이 확인할 수 있도록 CSV 내보내기를 기능 요청으로 등록해 두었으며, 상태가 변경되면 알림을 받으실 수 있습니다.",
+      "es": "Por ahora los informes se pueden descargar en PDF o PNG, o compartir mediante un enlace de solo lectura; la exportación a CSV aún no está disponible. He registrado la exportación a CSV como solicitud de función para que el equipo de producto la vea, y recibirás una actualización cuando cambie su estado.",
+      "fr": "Pour le moment, les rapports peuvent être téléchargés en PDF ou PNG, ou partagés via un lien en lecture seule — l'export CSV n'est pas encore disponible. J'ai enregistré l'export CSV comme demande de fonctionnalité pour l'équipe produit, et vous serez informé dès que son statut changera.",
+      "de": "Derzeit können Berichte als PDF oder PNG heruntergeladen oder über einen schreibgeschützten Link geteilt werden — ein CSV-Export ist noch nicht verfügbar. Ich habe den CSV-Export als Funktionswunsch für das Produktteam erfasst; Sie erhalten eine Benachrichtigung, sobald sich der Status ändert.",
+      "pt": "No momento os relatórios podem ser baixados em PDF ou PNG, ou compartilhados por um link somente leitura — a exportação em CSV ainda não está disponível. Registrei a exportação em CSV como solicitação de recurso para a equipe de produto analisar, e você receberá uma atualização quando o status mudar.",
+      "ru": "Сейчас отчёты можно скачивать в PDF или PNG или делиться ими по ссылке только для чтения — экспорт в CSV пока недоступен. Я зафиксировал экспорт в CSV как запрос функции для продуктовой команды; вы получите уведомление при изменении статуса.",
+      "it": "Al momento i report possono essere scaricati in PDF o PNG oppure condivisi tramite un link di sola lettura — l'esportazione in CSV non è ancora disponibile. Ho registrato l'esportazione in CSV come richiesta di funzionalità per il team di prodotto e riceverai un aggiornamento quando lo stato cambierà.",
+      "vi": "Hiện tại báo cáo có thể tải xuống dưới dạng PDF hoặc PNG, hoặc chia sẻ qua liên kết chỉ đọc — tính năng xuất CSV chưa có. Tôi đã ghi nhận yêu cầu xuất CSV để nhóm sản phẩm xem xét và bạn sẽ nhận được thông báo khi trạng thái thay đổi."
+    },
+    "daniel_3": {
+      "en": "Perfect, thanks!",
+      "zh": "太好了，谢谢！",
+      "zh-TW": "太好了，謝謝！",
+      "ja": "助かります、ありがとうございます！",
+      "ko": "좋습니다, 감사합니다!",
+      "es": "¡Perfecto, gracias!",
+      "fr": "Parfait, merci !",
+      "de": "Perfekt, danke!",
+      "pt": "Perfeito, obrigado!",
+      "ru": "Отлично, спасибо!",
+      "it": "Perfetto, grazie!",
+      "vi": "Tuyệt vời, cảm ơn bạn!"
+    },
+    "daniel_4": {
+      "en": "You're welcome! Let me know if there's anything else I can help with.",
+      "zh": "不客气！如果还有其他需要帮忙的地方，随时告诉我。",
+      "zh-TW": "不客氣！如果還有其他需要幫忙的地方，隨時告訴我。",
+      "ja": "どういたしまして！他にもお手伝いできることがあればお知らせください。",
+      "ko": "천만에요! 그 밖에 도움이 필요하시면 언제든지 말씀해 주세요.",
+      "es": "¡De nada! Avísame si hay algo más en lo que pueda ayudarte.",
+      "fr": "Je vous en prie ! N'hésitez pas si je peux vous aider pour autre chose.",
+      "de": "Gern geschehen! Geben Sie mir Bescheid, wenn ich Ihnen noch bei etwas anderem helfen kann.",
+      "pt": "De nada! Avise se houver mais alguma coisa em que eu possa ajudar.",
+      "ru": "Пожалуйста! Напишите, если смогу помочь чем-нибудь ещё.",
+      "it": "Prego! Fammi sapere se c'è qualcos'altro in cui posso aiutarti.",
+      "vi": "Không có gì! Hãy cho tôi biết nếu bạn cần hỗ trợ thêm điều gì khác."
+    },
+    "nora_1": {
+      "en": "Email notifications for new comments arrive 10–15 minutes late. Is something wrong on your side?",
+      "zh": "新评论的邮件通知会延迟 10–15 分钟才收到。是你们这边出问题了吗？",
+      "zh-TW": "新評論的電子郵件通知會延遲 10–15 分鐘才收到。是你們這邊出問題了嗎？",
+      "ja": "新しいコメントのメール通知が 10–15 分遅れて届きます。そちら側で何か問題が起きていますか？",
+      "ko": "새 댓글 이메일 알림이 10–15분 늦게 도착합니다. 서비스 쪽에 문제가 있는 건가요?",
+      "es": "Las notificaciones por correo de nuevos comentarios llegan con 10–15 minutos de retraso. ¿Hay algún problema de su lado?",
+      "fr": "Les notifications par e-mail pour les nouveaux commentaires arrivent avec 10–15 minutes de retard. Y a-t-il un problème de votre côté ?",
+      "de": "E-Mail-Benachrichtigungen für neue Kommentare kommen 10–15 Minuten zu spät an. Liegt auf Ihrer Seite ein Problem vor?",
+      "pt": "As notificações por e-mail de novos comentários chegam com 10–15 minutos de atraso. Há algum problema do lado de vocês?",
+      "ru": "Письма с уведомлениями о новых комментариях приходят с задержкой на 10–15 минут. У вас на стороне возникла какая-то проблема?",
+      "it": "Le notifiche email per i nuovi commenti arrivano con 10–15 minuti di ritardo. C'è qualche problema da parte vostra?",
+      "vi": "Email thông báo bình luận mới bị trễ 10–15 phút. Bên bạn có đang gặp sự cố gì không?"
+    },
+    "nora_2": {
+      "en": "Thanks for reporting this. Other customers have reported the same delay, and the team already plans to fix it. I've added your vote and subscribed you, so you'll be notified when it's fixed.",
+      "zh": "感谢反馈。其他客户也报告了同样的延迟问题，团队已经计划修复。我已为您加上投票并订阅进度，修复后您会收到通知。",
+      "zh-TW": "感謝回報。其他客戶也反映了相同的延遲問題，團隊已經計畫修復。我已為您加上投票並訂閱進度，修復後您會收到通知。",
+      "ja": "ご報告ありがとうございます。他のお客様からも同様の遅延が報告されており、チームで修正を予定しています。投票を追加して通知登録も行いましたので、修正完了時にお知らせします。",
+      "ko": "알려주셔서 감사합니다. 다른 고객분들도 동일한 지연을 제보해 주셨으며, 팀에서 이미 수정할 계획입니다. 투표를 추가하고 구독해 두었으니 수정되면 알림을 받으실 수 있습니다.",
+      "es": "Gracias por informarlo. Otros clientes han reportado el mismo retraso y el equipo ya planea solucionarlo. Añadí tu voto y te suscribí para que recibas un aviso cuando esté resuelto.",
+      "fr": "Merci pour ce signalement. D'autres clients ont rencontré le même délai et l'équipe prévoit déjà de le corriger. J'ai ajouté votre vote et je vous ai abonné afin que vous soyez prévenu dès que ce sera résolu.",
+      "de": "Vielen Dank für die Meldung. Andere Kunden haben dieselbe Verzögerung gemeldet, und das Team plant bereits eine Behebung. Ich habe Ihre Stimme hinzugefügt und Sie abonniert, sodass Sie benachrichtigt werden, sobald das Problem behoben ist.",
+      "pt": "Obrigado por relatar isso. Outros clientes informaram o mesmo atraso e a equipe já planeja corrigir. Adicionei seu voto e inscrevi você para ser notificado quando for resolvido.",
+      "ru": "Спасибо, что сообщили об этом. Другие клиенты тоже отмечали такую задержку, и команда уже планирует её исправить. Я добавил ваш голос и подписал вас на обновления, чтобы вы получили уведомление после исправления.",
+      "it": "Grazie per la segnalazione. Anche altri clienti hanno segnalato lo stesso ritardo e il team ha già in programma di risolverlo. Ho aggiunto il tuo voto e ti ho iscritto agli aggiornamenti così riceverai una notifica quando sarà risolto.",
+      "vi": "Cảm ơn bạn đã báo cáo. Các khách hàng khác cũng gặp độ trễ tương tự và đội ngũ đã có kế hoạch khắc phục. Tôi đã thêm lượt bình chọn và đăng ký theo dõi giúp bạn để bạn nhận được thông báo khi lỗi được sửa."
+    },
+    "sofia_1": {
+      "en": "How do I invite my teammates to our workspace?",
+      "zh": "我该如何邀请团队成员加入我们的工作区？",
+      "zh-TW": "我該如何邀請團隊成員加入我們的工作區？",
+      "ja": "チームメンバーをワークスペースに招待するにはどうすればよいですか？",
+      "ko": "팀원들을 워크스페이스에 초대하려면 어떻게 해야 하나요?",
+      "es": "¿Cómo invito a mis compañeros de equipo a nuestro espacio de trabajo?",
+      "fr": "Comment inviter mes coéquipiers dans notre espace de travail ?",
+      "de": "Wie lade ich meine Teammitglieder in unseren Arbeitsbereich ein?",
+      "pt": "Como convido meus colegas de equipe para o nosso espaço de trabalho?",
+      "ru": "Как пригласить коллег в наше рабочее пространство?",
+      "it": "Come invito i miei colleghi nel nostro spazio di lavoro?",
+      "vi": "Làm thế nào để mời đồng đội vào không gian làm việc của chúng tôi?"
+    },
+    "sofia_2": {
+      "en": "Go to **Settings → Members** and click **Invite**. Enter their email addresses and choose a role for each person — Admins can manage billing and members, Members can use everything else. Invitations expire after 7 days, and you can resend them from the same page.",
+      "zh": "前往 **设置 → 成员** 并点击 **邀请**。输入他们的邮箱地址并为每个人选择角色——管理员可以管理账单和成员，普通成员可以使用其余所有功能。邀请会在 7 天后过期，您可以在同一页面重新发送。",
+      "zh-TW": "前往 **設定 → 成員** 並點擊 **邀請**。輸入他們的電子郵件地址並為每個人選擇角色——管理員可以管理帳單與成員，一般成員可以使用其餘所有功能。邀請會在 7 天後過期，您可以在同一頁面重新發送。",
+      "ja": "**設定 → メンバー** に移動して **招待** をクリックします。メールアドレスを入力し、それぞれのロールを選択してください。管理者は請求とメンバーを管理でき、メンバーはその他のすべての機能を利用できます。招待は 7 日間で期限切れになりますが、同じページから再送信できます。",
+      "ko": "**설정 → 멤버**로 이동해 **초대**를 클릭하세요. 이메일 주소를 입력하고 각 사람의 역할을 선택합니다. 관리자는 결제와 멤버를 관리할 수 있고, 멤버는 그 외 모든 기능을 사용할 수 있습니다. 초대는 7일 후 만료되며 같은 페이지에서 다시 보낼 수 있습니다.",
+      "es": "Ve a **Configuración → Miembros** y haz clic en **Invitar**. Introduce sus direcciones de correo y elige un rol para cada persona: los administradores pueden gestionar la facturación y los miembros, y los miembros pueden usar todo lo demás. Las invitaciones caducan a los 7 días y puedes reenviarlas desde la misma página.",
+      "fr": "Accédez à **Paramètres → Membres** et cliquez sur **Inviter**. Saisissez leurs adresses e-mail et choisissez un rôle pour chaque personne : les administrateurs peuvent gérer la facturation et les membres, les membres peuvent utiliser tout le reste. Les invitations expirent au bout de 7 jours et vous pouvez les renvoyer depuis la même page.",
+      "de": "Gehen Sie zu **Einstellungen → Mitglieder** und klicken Sie auf **Einladen**. Geben Sie deren E-Mail-Adressen ein und wählen Sie für jede Person eine Rolle — Admins können Abrechnung und Mitglieder verwalten, Mitglieder können alles andere nutzen. Einladungen verfallen nach 7 Tagen und können auf derselben Seite erneut gesendet werden.",
+      "pt": "Vá para **Configurações → Membros** e clique em **Convidar**. Digite os endereços de e-mail e escolha uma função para cada pessoa — Administradores podem gerenciar faturamento e membros, Membros podem usar todo o restante. Os convites expiram após 7 dias e podem ser reenviados na mesma página.",
+      "ru": "Перейдите в **Настройки → Участники** и нажмите **Пригласить**. Введите их адреса электронной почты и выберите роль для каждого: администраторы управляют оплатой и участниками, а участники пользуются остальными функциями. Приглашения действуют 7 дней, и их можно отправить повторно на той же странице.",
+      "it": "Vai su **Impostazioni → Membri** e clicca su **Invita**. Inserisci i loro indirizzi email e scegli un ruolo per ciascuno: gli amministratori possono gestire fatturazione e membri, i membri possono usare tutto il resto. Gli inviti scadono dopo 7 giorni e puoi inviarli di nuovo dalla stessa pagina.",
+      "vi": "Vào **Cài đặt → Thành viên** và nhấn **Mời**. Nhập địa chỉ email của họ và chọn vai trò cho từng người — Quản trị viên có thể quản lý thanh toán và thành viên, còn Thành viên có thể sử dụng mọi tính năng khác. Lời mời sẽ hết hạn sau 7 ngày và bạn có thể gửi lại từ cùng trang đó."
+    },
+    "sofia_3": {
+      "en": "Found it, thanks!",
+      "zh": "找到了，谢谢！",
+      "zh-TW": "找到了，謝謝！",
+      "ja": "見つかりました、ありがとうございます！",
+      "ko": "찾았습니다, 감사합니다!",
+      "es": "¡Lo encontré, gracias!",
+      "fr": "Trouvé, merci !",
+      "de": "Gefunden, danke!",
+      "pt": "Encontrei, obrigado!",
+      "ru": "Нашёл, спасибо!",
+      "it": "Trovato, grazie!",
+      "vi": "Tôi thấy rồi, cảm ơn bạn!"
+    },
+    "sofia_4": {
+      "en": "Glad that helped! If anyone doesn't receive the invitation, ask them to check their spam folder or resend it from Settings → Members.",
+      "zh": "很高兴能帮到您！如果有人没有收到邀请邮件，可以让他们检查垃圾邮件文件夹，或在“设置 → 成员”中重新发送。",
+      "zh-TW": "很高興能幫到您！如果有人沒有收到邀請郵件，可以請他們檢查垃圾郵件資料夾，或在「設定 → 成員」中重新發送。",
+      "ja": "お役に立ててよかったです！招待メールが届かない場合は、迷惑メールフォルダをご確認いただくか、設定 → メンバーから再送信してください。",
+      "ko": "도움이 되어 다행입니다! 초대 이메일을 받지 못한 분이 있다면 스팸함을 확인해 달라고 하시거나 설정 → 멤버에서 다시 보내실 수 있습니다.",
+      "es": "¡Me alegra que haya servido! Si alguien no recibe la invitación, pídele que revise su carpeta de correo no deseado o reenvíala desde Configuración → Miembros.",
+      "fr": "Ravi que cela ait aidé ! Si quelqu'un ne reçoit pas l'invitation, demandez-lui de vérifier ses spams ou renvoyez-la depuis Paramètres → Membres.",
+      "de": "Freut mich, dass ich helfen konnte! Falls jemand die Einladung nicht erhält, bitten Sie die Person, im Spam-Ordner nachzusehen, oder senden Sie sie unter Einstellungen → Mitglieder erneut.",
+      "pt": "Fico feliz em ajudar! Se alguém não receber o convite, peça para verificar a pasta de spam ou reenvie em Configurações → Membros.",
+      "ru": "Рад, что помогло! Если кто-то не получит приглашение, попросите проверить папку «Спам» или отправьте его повторно в разделе Настройки → Участники.",
+      "it": "Felice di essere stato d'aiuto! Se qualcuno non riceve l'invito, chiedigli di controllare la cartella spam oppure invialo di nuovo da Impostazioni → Membri.",
+      "vi": "Rất vui vì đã giúp được bạn! Nếu ai đó không nhận được lời mời, hãy nhắc họ kiểm tra thư mục thư rác hoặc gửi lại từ Cài đặt → Thành viên."
+    }
+  }
+}

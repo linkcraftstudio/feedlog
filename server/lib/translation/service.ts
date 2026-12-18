@@ -9,6 +9,7 @@ import {
 import type { ContentDatabase } from '../../services/content-context'
 import { LONG_MARKDOWN_CHUNK_CHARS, runWithConcurrency, splitMarkdownChunks } from './chunk'
 import { isTranslationConfigured, translateFields } from './client'
+import { resolveStaticSampleTranslation } from './sample-static'
 import { Singleflight } from './singleflight'
 
 export type TranslationCacheDb = Pick<ContentDatabase, 'select' | 'insert' | 'update' | 'execute'>
@@ -194,6 +195,26 @@ export async function translateWithCache<TPayload extends ContentTranslationPayl
         eq(contentTranslation.sourceHash, item.sourceHash),
         eq(contentTranslation.status, 'pending'),
       )
+
+      const staticHit = resolveStaticSampleTranslation(options.entityType, item.fields, options.targetLocale)
+      if (staticHit) {
+        const payload = item.buildPayload ? item.buildPayload(staticHit.fields) : (staticHit.fields as ContentTranslationPayload)
+        const now = new Date()
+        await options.db.update(contentTranslation).set({
+          status: 'ready',
+          sourceLocale: staticHit.sourceLocale,
+          payload,
+          updatedAt: now,
+        }).where(currentVersion)
+
+        return {
+          status: 'ready' as const,
+          sourceLocale: staticHit.sourceLocale,
+          payload,
+          updatedAt: now.toISOString(),
+        }
+      }
+
       if (!configured) {
         await options.db.update(contentTranslation).set({ status: 'failed', updatedAt: new Date() })
           .where(currentVersion)
