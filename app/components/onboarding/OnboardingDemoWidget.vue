@@ -281,11 +281,12 @@ async function viewInInbox() {
         <button
           type="button"
           class="size-14 rounded-full bg-primary text-primary-foreground shadow-xl grid place-items-center hover:scale-105 transition-transform"
+          :aria-expanded="state.demoPanelOpen"
           :aria-label="state.demoPanelOpen ? $t('onboarding.demo.close') : $t('onboarding.demo.open')"
           data-onboarding-demo-launcher
           @click="state.demoPanelOpen ? collapse() : expand()"
         >
-          <Icon :name="state.demoPanelOpen ? 'lucide:chevron-down' : 'lucide:square-pen'" size="26" />
+          <WidgetLauncherIcon :open="state.demoPanelOpen" />
         </button>
         <!-- Same badge as the SDK launcher. -->
         <span v-if="!state.demoPanelOpen && unread > 0" class="pointer-events-none absolute -right-0.5 -top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-[#ef4444] px-[5px] text-[11px] font-bold leading-none text-white ring-2 ring-background" data-onboarding-demo-unread>{{ unread > 9 ? '9+' : unread }}</span>
