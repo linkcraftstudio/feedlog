@@ -224,7 +224,8 @@ function closePanel() {
               class="preview-launcher absolute inset-0 h-14 select-none touch-none border grid place-items-center focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
               :class="isTab ? 'bg-card text-primary border-border shadow-sm' : 'bg-primary text-primary-foreground border-transparent shadow-xl'"
               :style="{ borderRadius: launcherStyle.borderRadius }"
-              :aria-label="$t(isTab ? 'settings.widget.previewRestore' : 'settings.widget.previewOpenLauncher')"
+              :aria-expanded="panelOpen"
+              :aria-label="$t(isTab ? 'settings.widget.previewRestore' : panelOpen ? 'settings.widget.previewClosePanel' : 'settings.widget.previewOpenLauncher')"
               @pointerdown="startDrag"
               @pointermove="moveDrag"
               @pointerup="endDrag()"
@@ -236,10 +237,9 @@ function closePanel() {
               <span
                 v-if="isTab"
                 class="text-xs font-semibold [writing-mode:vertical-rl]"
-              >{{ $t('settings.widget.previewTabLabel') }}</span><Icon
+              >{{ $t('settings.widget.previewTabLabel') }}</span><WidgetLauncherIcon
                 v-else
-                name="lucide:square-pen"
-                size="26"
+                :open="panelOpen"
               />
             </button>
             <button
