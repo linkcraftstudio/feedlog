@@ -4,10 +4,11 @@ import type { Content } from '../../../shared/agent/content'
 import { agentError, transaction } from '../agent/runtime'
 import { normalizeLanguageCode, normalizeLocale } from '../../../shared/constants/locales'
 import { resolveBrandGlossary, resolveMultilingual } from '../../../shared/utils/multilingual'
+import { hasSamplePrefix } from '../../../shared/utils/sample-prefix'
 import type { listInput, mentionsInput, pageInput } from '../../../shared/inbox/schemas'
-import { isTranslationConfigured, type TranslationCacheDb } from '../translation'
+import { isTranslationConfigured, resolveStaticSampleTranslation, type TranslationCacheDb } from '../translation'
 import { conversationResult, takeoverPendingSql, type InboxRuntime, type ConversationRow } from './service'
-import { translateConversationItems } from './translation'
+import { applyConversationItemFields, extractConversationItemFields, translateConversationItems } from './translation'
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -258,10 +259,12 @@ export async function listConversations(
       }
 
       if (workingLocale) {
+        const sampleConvIds = new Set(items.filter(r => hasSamplePrefix(r.title)).map(r => r.id))
         const { rows: latestRows } = await runtime.pool.query<{
           conversation_id: string
           item_id: string
           author_type: string
+          content: Content | null
           source_locale: string | null
           translated_parts: unknown
         }>(
@@ -269,6 +272,7 @@ export async function listConversations(
              i.conversation_id,
              i.id AS item_id,
              i.author_type,
+             i.content,
              t.source_locale,
              t.payload->'parts' AS translated_parts
            FROM conversation_item i
@@ -283,12 +287,25 @@ export async function listConversations(
           [convIds, workingLocale],
         )
         for (const r of latestRows) {
-          const translatedPreview = extractPreviewFromParts(r.translated_parts)
+          let translatedPreview = extractPreviewFromParts(r.translated_parts)
+          let latestSourceLocale = r.source_locale
+          if (!translatedPreview && sampleConvIds.has(r.conversation_id) && r.content?.parts) {
+            const fields = extractConversationItemFields(r.content.parts)
+            const staticHit = resolveStaticSampleTranslation('conversation_item', fields, workingLocale)
+            if (staticHit) {
+              const parts = applyConversationItemFields(r.content.parts, staticHit.fields)
+              translatedPreview = extractPreviewFromParts(parts)
+              latestSourceLocale = latestSourceLocale ?? staticHit.sourceLocale
+              if (!customerLocaleMap.has(r.conversation_id)) {
+                customerLocaleMap.set(r.conversation_id, staticHit.sourceLocale)
+              }
+            }
+          }
           latestMap.set(r.conversation_id, {
             latestItemId: r.item_id,
             translatedPreview,
             latestAuthorType: r.author_type,
-            latestSourceLocale: r.source_locale,
+            latestSourceLocale,
           })
         }
 
@@ -340,7 +357,13 @@ export async function listConversations(
       return {
         ...conversationResult(row),
         customerLocale: derivedCustomerLocale,
-        ...(latest ? { latestItemId: latest.latestItemId, translatedPreview: latest.translatedPreview } : {}),
+        ...(latest
+          ? {
+              latestItemId: latest.latestItemId,
+              translatedPreview: latest.translatedPreview,
+              ...(latest.translatedPreview && workingLocale ? { translatedPreviewLocale: workingLocale } : {}),
+            }
+          : {}),
         customer: {
           id: row.user_id,
           name: row.customer_name,
@@ -482,6 +505,27 @@ export async function readInbox(
           [id],
         )
         derivedCustomerLocale = normalizeLanguageCode(latestCustomerTrans?.source_locale) ?? null
+        if (workingLocale && hasSamplePrefix(row.title)) {
+          const now = new Date()
+          for (const item of items) {
+            if (transMap.has(item.id)) continue
+            if (item.author_type !== 'customer' && item.author_type !== 'staff' && item.author_type !== 'agent') continue
+            const content = item.content as Content | null | undefined
+            if (!content?.parts) continue
+            const fields = extractConversationItemFields(content.parts)
+            const staticHit = resolveStaticSampleTranslation('conversation_item', fields, workingLocale)
+            if (!staticHit) continue
+            transMap.set(item.id, {
+              locale: workingLocale,
+              sourceLocale: staticHit.sourceLocale,
+              translatedParts: applyConversationItemFields(content.parts, staticHit.fields),
+              updatedAt: now,
+            })
+            if (!derivedCustomerLocale && item.author_type === 'customer') {
+              derivedCustomerLocale = staticHit.sourceLocale
+            }
+          }
+        }
       } catch {
         // Graceful if minimal PGlite test schema omits content_translation.
       }

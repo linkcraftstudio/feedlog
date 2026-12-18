@@ -1,5 +1,11 @@
+import { localizedSamplePrefix } from '../../../shared/utils/sample-prefix'
+
 const TOKEN_PREFIX = '[[FL_KEEP_'
 const TOKEN_SUFFIX = ']]'
+
+export interface ProtectMarkdownOptions {
+  samplePrefixLocale?: string | null
+}
 
 export interface ProtectedText {
   masked: string
@@ -12,10 +18,11 @@ export interface RestoredText {
 }
 
 /**
- * Masks fenced code blocks, inline code spans, Markdown link/image URLs, and
- * bare HTTP(S) URLs so LLM translation preserves syntax and URLs verbatim.
+ * Masks fenced code blocks, inline code spans, Markdown link/image URLs,
+ * bare HTTP(S) URLs, and leading `[Sample]` prefixes so LLM translation
+ * preserves syntax, URLs, and sample markers reliably.
  */
-export function protectMarkdown(input: string): ProtectedText {
+export function protectMarkdown(input: string, options?: ProtectMarkdownOptions): ProtectedText {
   const tokens: string[] = []
   const stash = (value: string) => {
     const idx = tokens.length
@@ -35,6 +42,14 @@ export function protectMarkdown(input: string): ProtectedText {
     const trimmed = match.replace(/[.,;:!?]+$/, '')
     const suffix = match.slice(trimmed.length)
     return `${stash(trimmed)}${suffix}`
+  })
+  // 5. Leading [Sample] marker: prevent LLM from dropping/altering it,
+  //    and localize to targetLocale when requested.
+  masked = masked.replace(/^\[Sample\](?=\s|$)/, (match) => {
+    const replacement = options?.samplePrefixLocale
+      ? localizedSamplePrefix(options.samplePrefixLocale).trimEnd()
+      : match
+    return stash(replacement)
   })
 
   return { masked, tokens }

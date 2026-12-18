@@ -1,6 +1,6 @@
 import { eq, and, desc, sql, inArray } from 'drizzle-orm'
 import { post, postSearch, user } from '#layers/feedlog/server/db/schemas'
-import { computeTranslationHash, readCachedTranslations, translateWithCache } from '#layers/feedlog/server/lib/translation'
+import { computeTranslationHash, fillStaticSamplePostTranslations, readCachedTranslations, translateWithCache } from '#layers/feedlog/server/lib/translation'
 import { resolveReadTranslationContext } from '#layers/feedlog/server/utils/read-translation'
 import { normalizeLocale } from '#layers/feedlog/shared/constants/locales'
 import { generateExcerpt } from '#layers/feedlog/shared/utils/markdown'
@@ -56,7 +56,11 @@ export default defineEventHandler(async (event): Promise<PagePaginatedList<PostL
               }),
             })),
           }).catch(() => new Map())
-        : await readCachedTranslations(db, 'post', fullRows.map(r => r.id), targetLocale, hashes).catch(() => new Map())
+        : fillStaticSamplePostTranslations(
+            await readCachedTranslations(db, 'post', fullRows.map(r => r.id), targetLocale, hashes).catch(() => new Map()),
+            fullRows,
+            targetLocale,
+          )
     }
 
     return {

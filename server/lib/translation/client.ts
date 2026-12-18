@@ -7,6 +7,7 @@ import {
 } from '../../../shared/constants/locales'
 import { protectMarkdown, restoreMarkdown, type ProtectedText } from './protect'
 import { stripNonProse } from '../../../shared/utils/locale-guard'
+import { hasSamplePrefix, localizedSamplePrefix } from '../../../shared/utils/sample-prefix'
 
 export class TranslationError extends Error {
   constructor(
@@ -74,7 +75,7 @@ export async function translateFields(input: TranslateFieldsInput): Promise<Tran
   const protectedMap = new Map<string, ProtectedText>()
   const maskedFields: Record<string, string> = {}
   for (const [key, value] of entries) {
-    const p = protectMarkdown(value)
+    const p = protectMarkdown(value, { samplePrefixLocale: input.targetLocale })
     protectedMap.set(key, p)
     maskedFields[key] = p.masked
   }
@@ -145,7 +146,15 @@ export async function translateFields(input: TranslateFieldsInput): Promise<Tran
     if (!restored.intact) {
       throw new TranslationError('invalid_response', `Translation response corrupted protected tokens in "${key}"`, true)
     }
-    outputFields[key] = restored.text
+    let text = restored.text
+    const originalValue = input.fields[key]
+    if (hasSamplePrefix(originalValue)) {
+      const tag = localizedSamplePrefix(input.targetLocale).trimEnd()
+      if (text.startsWith(tag) && text.length > tag.length && !/^\s/.test(text.slice(tag.length))) {
+        text = `${tag} ${text.slice(tag.length)}`
+      }
+    }
+    outputFields[key] = text
   }
 
   const detected = typeof parsed.detectedSourceLocale === 'string'

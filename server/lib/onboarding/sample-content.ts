@@ -7,7 +7,7 @@ import type { HandoffReason } from '../../../shared/inbox/state'
 // carry [Sample] because nothing else marks it and the user must delete it
 // before going live. English only. `{{product}}` becomes the organization name.
 
-export const SAMPLE_PREFIX = '[Sample] '
+export { SAMPLE_PREFIX } from '../../../shared/utils/sample-prefix'
 
 export type SampleCollectionKey = 'gettingStarted' | 'accountBilling'
 export type SampleArticleKey = 'invite' | 'reports' | 'signIn' | 'billing'
