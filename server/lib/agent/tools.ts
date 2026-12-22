@@ -32,7 +32,7 @@ export function feedlogTools(event: H3Event, actor: Actor, conversationId: strin
   const runtime = agentRuntime(event)
   const { pool, memory } = runtime
   const cards: Part[] = []
-  const references = new Map<string, { sourceType: 'help_article' | 'web_page'; article_id: string; slug: string; title: string; customer_visible: boolean; url?: string }>()
+  const references = new Map<string, { sourceType: 'help_article' | 'web_page'; article_id: string; slug: string; title: string; locale?: string; customer_visible: boolean; url?: string }>()
   const evidence = new Map<string, string>()
   let handedOff = false
   let selectedCitations: CitationSources = []
@@ -170,8 +170,8 @@ export function feedlogTools(event: H3Event, actor: Actor, conversationId: strin
     read_help_article: tool('read_help_article', 'Read the full body of an AI-enabled help article by article_id or shortId-slug. customer_visible indicates whether it can be cited publicly.', z.object({ article_id: z.uuid().optional(), slug: z.string().min(1).max(200).optional() }).refine(input => !!input.article_id !== !!input.slug, 'Provide either article_id or slug'), async ({ article_id, slug }) => {
       const preferredLocale = promptContext.preferredLocale || null
       const { rows: [article] } = await pool.query(`SELECT a.id AS article_id,a.short_id,a.slug,
-          coalesce(pref.published_title, a.title) AS title,
-          coalesce(pref.published_content, a.content) AS content,
+          coalesce(nullif(pref.published_title, ''), a.title) AS title,
+          coalesce(nullif(pref.published_content, ''), a.content) AS content,
           (a.status='published' AND c.visible) AS published,
           o.metadata,
           CASE WHEN pref.article_id IS NOT NULL THEN $4 ELSE NULL END AS localized_locale
@@ -181,7 +181,8 @@ export function feedlogTools(event: H3Event, actor: Actor, conversationId: strin
       if (!article) throw new Error('Article not accessible')
       const route = `${article.short_id}-${article.slug}`
       const customer_visible = article.published && resolvePortalModules(article.metadata).helpCenter
-      const reference = { article_id: article.article_id, slug: route, title: article.title, customer_visible }
+      const resolvedLocale = article.localized_locale ?? promptContext.defaultLocale ?? undefined
+      const reference = { article_id: article.article_id, slug: route, title: article.title, ...(resolvedLocale ? { locale: resolvedLocale } : {}), customer_visible }
       evidence.set(referenceKey('help_article', article.article_id), article.content)
       references.set(referenceKey('help_article', article.article_id), { sourceType: 'help_article', ...reference })
       const pathPrefix = article.localized_locale && article.localized_locale !== 'en' ? `/${article.localized_locale}/help/${route}` : `/help/${route}`
@@ -193,7 +194,7 @@ export function feedlogTools(event: H3Event, actor: Actor, conversationId: strin
       const selected = unique.map(({ sourceType, id }) => {
         const reference = references.get(referenceKey(sourceType, id))
         if (!reference?.customer_visible) throw new Error('Only a read, customer-visible source of the matching type can be cited')
-        return { article_id: reference.article_id, slug: reference.slug, title: reference.title, ...(reference.url ? { url: reference.url } : {}) }
+        return { article_id: reference.article_id, slug: reference.slug, title: reference.title, ...(reference.locale ? { locale: reference.locale } : {}), ...(reference.url ? { url: reference.url } : {}) }
       })
       const index = cards.findIndex(p => p.type === 'article_reference')
       const part = { type: 'article_reference' as const, articles: selected }

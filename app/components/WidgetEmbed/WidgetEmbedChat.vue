@@ -92,6 +92,7 @@ const transient = ref('')
 const failure = ref('')
 const pending = ref<ChatInput | null>(null)
 const articleSlug = ref<string | null>(null)
+const articleLocale = ref<string | null>(null)
 const observedSeq = ref(0)
 let chatActive = true
 function reportRead(id: string) {
@@ -159,6 +160,7 @@ function reportState() {
     attachments: attachments.value.map(file => ({ ...file })),
     pending: pending.value,
     articleSlug: articleSlug.value,
+    articleLocale: articleLocale.value,
     articleScrollTop: articleScrollTop.value,
     firstSeq: items.value.find(item => item.seq > 0)?.seq ?? null,
     scrollTop,
@@ -168,7 +170,7 @@ function rememberScroll() {
   if (bodyEl.value?.clientHeight) scrollTop = bodyEl.value.scrollTop
   reportState()
 }
-watch([draft, attachments, conversationId, pending, articleSlug, articleScrollTop, items], reportState, { deep: true })
+watch([draft, attachments, conversationId, pending, articleSlug, articleLocale, articleScrollTop, items], reportState, { deep: true })
 
 async function restoreState(state: WidgetChatResume) {
   const current = version + 1
@@ -187,6 +189,7 @@ async function restoreState(state: WidgetChatResume) {
   savePending()
   articleScrollTop.value = state.articleScrollTop
   articleSlug.value = state.articleSlug
+  articleLocale.value = state.articleLocale ?? null
   await nextTick()
   await document.fonts.ready
   if (current !== version) return
@@ -488,6 +491,7 @@ async function openConversation(id: string | null) {
   pending.value = null
   nextBeforeSeq.value = null
   articleSlug.value = null
+  articleLocale.value = null
   transient.value = ''
   failure.value = ''
   sending.value = false
@@ -562,19 +566,21 @@ onActivated(() => {
 function openFeedback(slug: string) {
   protocol!.navigateToFeedback(slug)
 }
-function openArticle(slug: string) {
+function openArticle(slug: string, locale?: string) {
   articleScrollTop.value = 0
+  articleLocale.value = locale ?? null
   articleSlug.value = slug
 }
 async function closeArticle() {
   articleSlug.value = null
+  articleLocale.value = null
   await nextTick()
   if (conversationId.value) reportRead(conversationId.value)
 }
 </script>
 
 <template>
-  <WidgetEmbedArticle v-if="articleSlug" :slug="articleSlug" :product-name="productName" :initial-scroll-top="articleScrollTop" @close="closeArticle" @article="openArticle" @scroll="articleScrollTop = $event" />
+  <WidgetEmbedArticle v-if="articleSlug" :slug="articleSlug" :locale="articleLocale" :product-name="productName" :initial-scroll-top="articleScrollTop" @close="closeArticle" @article="openArticle" @scroll="articleScrollTop = $event" />
   <div v-show="!articleSlug" ref="bodyEl" class="min-h-0 flex-1 overflow-y-auto overscroll-y-contain bg-background p-3.5 space-y-2.5 [overflow-wrap:anywhere]" @scroll="rememberScroll">
     <div v-if="loadingThread" class="grid place-items-center p-4"><Icon name="lucide:loader-2" size="20" class="animate-spin" /></div>
     <button v-if="nextBeforeSeq" class="block mx-auto text-xs text-primary" @click="loadHistory(true)">{{ t('widget.earlierMessages') }}</button>

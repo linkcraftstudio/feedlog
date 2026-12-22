@@ -2,38 +2,45 @@
 import { ArrowLeft, ArrowUpRight } from 'lucide-vue-next'
 import { widgetEmbedKey } from '#layers/feedlog/app/composables/useWidgetEmbed'
 import '#layers/feedlog/app/assets/css/help-article.css'
-const props = defineProps<{ slug: string; productName: string; initialScrollTop?: number }>()
-const emit = defineEmits<{ close: []; article: [slug: string]; scroll: [top: number] }>()
+const props = defineProps<{ slug: string; locale?: string | null; productName: string; initialScrollTop?: number }>()
+const emit = defineEmits<{ close: []; article: [slug: string, locale?: string]; scroll: [top: number] }>()
 const { widgetFetch } = inject(widgetEmbedKey)!
+const { locale: uiLocale } = useI18n()
+const requestedLocale = computed(() => props.locale?.trim() || uiLocale.value || undefined)
 const article = ref<{
   title: string; description: string | null; content: string
-  shortId: string; canonicalSlug: string; collection: { id: string; name: string }
+  shortId: string; canonicalSlug: string; resolvedLocale?: string; collection: { id: string; name: string }
 } | null>(null)
 const loading = ref(false)
 const failed = ref(false)
 const bodyEl = ref<HTMLElement | null>(null)
-const articlePath = computed(() => `/help/${article.value ? `${article.value.shortId}-${article.value.canonicalSlug}` : props.slug}`)
+const articlePath = computed(() => {
+  const slug = article.value ? `${article.value.shortId}-${article.value.canonicalSlug}` : props.slug
+  const loc = article.value?.resolvedLocale || requestedLocale.value
+  return loc && loc !== 'en' ? `/${loc}/help/${slug}` : `/help/${slug}`
+})
 let request = 0
 function followLink(event: MouseEvent) {
   const link = (event.target as Element).closest<HTMLAnchorElement>('a[href]')
   if (!link) return
   const target = new URL(link.href, window.location.origin)
-  const match = target.pathname.match(/^\/help\/([a-zA-Z0-9]{6}-.+)$/)
+  const match = target.pathname.match(/^(?:\/([a-z]{2}(?:-[A-Z]{2})?))?\/help\/([a-zA-Z0-9]{6}-.+)$/)
   if (target.origin === window.location.origin && match) {
     event.preventDefault()
-    emit('article', match[1]!)
+    emit('article', match[2]!, match[1] ?? requestedLocale.value)
   } else if (['http:', 'https:'].includes(target.protocol)) {
     link.target = '_blank'
     link.rel = 'noopener noreferrer'
   }
 }
-watch(() => props.slug, async slug => {
+watch([() => props.slug, requestedLocale], async ([slug, reqLocale]) => {
   const version = ++request
   loading.value = true
   failed.value = false
   bodyEl.value?.scrollTo({ top: 0 })
   try {
-    const result = await widgetFetch<NonNullable<typeof article.value>>(`/api/help/articles/${encodeURIComponent(slug.split('-')[0]!)}`)
+    const query = reqLocale ? `?locale=${encodeURIComponent(reqLocale)}` : ''
+    const result = await widgetFetch<NonNullable<typeof article.value>>(`/api/help/articles/${encodeURIComponent(slug.split('-')[0]!)}${query}`)
     if (version === request) article.value = result
   } catch { if (version === request) failed.value = true }
   finally {

@@ -48,8 +48,8 @@ const citationSelection = z.object({
 export async function loadCitationCandidates(pool: Pick<Pool, 'query'>, orgId: string, ids: string[], origin?: string, preferredLocale?: string) {
   const { rows } = preferredLocale
     ? await pool.query<HelpEvidenceCandidate & { help_path: string | null; url: string | null; localized_locale: string | null }>(`SELECT a.id,
-        coalesce(pref.published_title, a.title) AS title,
-        coalesce(pref.published_content, a.content) AS content,
+        coalesce(nullif(pref.published_title, ''), a.title) AS title,
+        coalesce(nullif(pref.published_content, ''), a.content) AS content,
         a.short_id||'-'||a.slug AS help_path,
         NULL::text AS url,
         CASE WHEN pref.article_id IS NOT NULL THEN $3 ELSE NULL END AS localized_locale
@@ -189,16 +189,17 @@ export function removeUnverifiedAnswerLinks(
   }
   // An authorized, actually read public page can be a navigation destination
   // without earning a source card for the answer's central factual claims.
+  const isHelpPath = (pathname: string) => /^(?:\/[a-z]{2}(?:-[A-Z]{2})?)?\/help\//.test(pathname)
   for (const value of readSourceUrls) {
     add(value)
     const url = new URL(value)
-    if (url.pathname.startsWith('/help/')) helpUrls.set(url.pathname, url.href)
+    if (isHelpPath(url.pathname)) helpUrls.set(url.pathname, url.href)
   }
   for (const candidate of candidates.filter(candidate => verifiedIds.has(candidate.id))) {
     if (candidate.url) {
       add(candidate.url)
       const url = new URL(candidate.url)
-      if (url.pathname.startsWith('/help/')) helpUrls.set(url.pathname, url.href)
+      if (isHelpPath(url.pathname)) helpUrls.set(url.pathname, url.href)
     }
     for (const match of candidate.content.matchAll(/\]\(([^\s)]+)\)/g)) add(match[1]!, candidate.url)
     for (const match of candidate.content.matchAll(/<(https?:\/\/[^\s<>]+)>/g)) add(match[1]!)

@@ -6,6 +6,7 @@ const chatResumeSchema = z.object({
   draft: z.string().max(4000),
   pending: chatInput.nullable().default(null),
   articleSlug: z.string().nullable().default(null),
+  articleLocale: z.string().nullable().optional().default(null),
   articleScrollTop: z.number().finite().nonnegative().default(0),
   firstSeq: z.number().int().positive().nullable().default(null),
   attachments: z.array(z.object({ key: z.string(), name: z.string(), bytes: z.number().int().positive().optional() })),

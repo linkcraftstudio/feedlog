@@ -1,4 +1,5 @@
 import { resolveMultilingual } from '../../../../shared/utils/multilingual'
+import { resolveAgentPreferredLocale } from '../../../../shared/utils/message-locale'
 import { listHelpCatalog, HELP_CATALOG_PROMPT_BUDGET } from '../help-catalog'
 import type { Pool } from 'pg'
 import type { Actor } from '../runtime'
@@ -18,11 +19,18 @@ export async function agentProduct(pool: Pool, orgId: string) {
   }
 }
 
-export async function loadAgentPromptContext(pool: Pool, actor: Actor, customerLocale?: string | null): Promise<AgentPromptContext> {
+export async function loadAgentPromptContext(pool: Pool, actor: Actor, customerLocale?: string | null, customerMessageTexts?: readonly string[]): Promise<AgentPromptContext> {
   const organization = await pool.query<{ metadata: string | null }>('SELECT metadata FROM organization WHERE id=$1', [actor.orgId])
   const metadata = organization.rows[0]?.metadata
   const multilingual = resolveMultilingual(metadata)
-  const preferredLocale = customerLocale || multilingual.defaultLocale
+  const preferredLocale = customerMessageTexts?.length
+    ? resolveAgentPreferredLocale({
+        messageTexts: customerMessageTexts,
+        uiLocale: customerLocale,
+        defaultLocale: multilingual.defaultLocale,
+        supportedLocales: multilingual.supportedLocales,
+      })
+    : (customerLocale || multilingual.defaultLocale)
 
   const [widget, orgSettings, boards, articles, websites] = await Promise.all([
     pool.query<WidgetConfigRow>(`SELECT enabled,support_email AS "supportEmail",disabled_builtins AS "disabledBuiltins",custom_rules AS "customRules",conversation_retention_days AS "conversationRetentionDays" FROM organization_widget WHERE org_id=$1`, [actor.orgId]),
