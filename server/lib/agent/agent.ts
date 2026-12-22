@@ -72,7 +72,19 @@ export async function prepareAgent(event: H3Event, actor: Actor, conversationId:
   const history = await readConversationContext(pool, actor, conversationId, Number(trigger.seq) - 1)
   const historicalMessages = canonicalHistoryMessages(history.items, resourceId)
   const processor = historyProcessor(run.id, historicalMessages, trigger.id)
-  const promptContext = await loadAgentPromptContext(pool, actor, actor.customerLocale)
+  const plainParts = (content: Content) => content.parts
+    .filter((part): part is { type: 'text'; text: string } => part.type === 'text')
+    .map(part => part.text)
+    .join(' ')
+    .trim()
+  const customerMessageTexts = [
+    plainParts(trigger.content),
+    ...history.items
+      .filter(item => item.author_type === 'customer')
+      .reverse()
+      .map(item => plainParts(item.content)),
+  ].filter(Boolean)
+  const promptContext = await loadAgentPromptContext(pool, actor, actor.customerLocale, customerMessageTexts)
   // A tool can commit feedback before a later handoff cancels the model run.
   // Rebuild these facts from business rows instead of trusting uncommitted memory.
   const { rows: feedbackSources } = await pool.query(`SELECT id,title,status,slug,merged_to FROM post
