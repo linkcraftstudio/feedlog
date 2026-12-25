@@ -486,7 +486,8 @@
         "before": "早於",
         "after": "晚於",
         "range": "介於"
-      }
+      },
+      "visibility": "可見性"
     },
     "agent": {
       "title": "AI 代理",
@@ -529,7 +530,7 @@
       "posts": "{count} 則貼文",
       "noDescription": "尚無描述",
       "deleteTitle": "刪除看板「{name}」？",
-      "deleteDescription": "此操作無法復原。此看板中的貼文將變為未分類。",
+      "deleteDescription": "原有回饋將保留為未分類（無看板），公開/私密狀態保持不變。",
       "editTitle": "編輯看板",
       "nameLabel": "看板名稱",
       "descLabel": "看板描述",
@@ -2263,5 +2264,34 @@
       "failed": "翻譯失敗，請稍後重試。",
       "incompleteLocale": "請補全{lang}的標題與內文，或將兩者清空。"
     }
+  },
+  "privateFeedback": {
+    "public": "公開",
+    "private": "私密",
+    "visibility": "可見性",
+    "defaultVisibilityLabel": "新增回饋預設可見性",
+    "defaultVisibilityHint": "僅對後續提交至該看板的新回饋生效，不影響既有回饋。",
+    "defaultPublicOption": "公開 — 在公開入口網站展示",
+    "defaultPrivateOption": "私密 — 僅提交者本人與團隊成員可見",
+    "defaultPrivateBadge": "預設私密",
+    "bannerCustomer": "僅你和我們的團隊可以看到這則回饋。",
+    "bannerTeam": "僅提交者和團隊成員可見，已關閉投票。",
+    "votingDisabled": "私密回饋已關閉投票",
+    "privateEmailHint": "郵件通知僅發送給提交者本人。",
+    "unmergeBeforeVisibility": "請先取消合併，再修改可見性。",
+    "confirmMakePublicTitle": "將此回饋切換為公開？",
+    "confirmMakePublicDesc": "公開後所有訪客皆可瀏覽與投票，請先確認標題、內文及留言中不包含客戶敏感資訊。",
+    "confirmMakePublicBtn": "確認公開",
+    "confirmMakePrivateTitle": "將此回饋切換為私密？",
+    "confirmMakePrivateDesc": "切換後此回饋將從公開入口網站和路線圖中隱藏，並停止向其他使用者發送更新通知。",
+    "confirmMakePrivateBtn": "確認設為私密",
+    "crossVisibilityDisabled": "公開回饋與私密回饋無法合併",
+    "mergeSameAuthorOnly": "私密回饋只能與同一提交者的私密回饋合併",
+    "changelogPrivateWarning": "已包含私密回饋，請確認產生的更新日誌未揭露客戶專屬或敏感資訊。",
+    "notFoundTitle": "找不到該回饋",
+    "notFoundGuestHint": "該回饋不存在，或需要登入帳號後才能查看。",
+    "notFoundAuthedHint": "該回饋不存在，或目前登入的帳號無權查看。",
+    "switchAccount": "切換帳號",
+    "backToFeedback": "返回回饋列表"
   }
 }

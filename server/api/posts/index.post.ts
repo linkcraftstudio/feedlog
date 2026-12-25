@@ -23,6 +23,7 @@ export default defineEventHandler(async (event) => {
     content: created.content,
     status: created.status,
     boardId: created.boardId,
+    visibility: normalizeFeedbackVisibility(created.visibility),
     voteCount: created.voteCount,
     commentCount: created.commentCount,
     mergedCount: 0,

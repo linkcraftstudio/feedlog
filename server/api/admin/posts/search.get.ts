@@ -1,6 +1,7 @@
 import { eq, and, desc, sql, inArray } from 'drizzle-orm'
 import { post, postSearch, user } from '#layers/feedlog/server/db/schemas'
 import { computeTranslationHash, fillStaticSamplePostTranslations, readCachedTranslations, translateWithCache } from '#layers/feedlog/server/lib/translation'
+import { normalizeFeedbackVisibility } from '#layers/feedlog/server/utils/feedback-visibility'
 import { resolveReadTranslationContext } from '#layers/feedlog/server/utils/read-translation'
 import { normalizeLocale } from '#layers/feedlog/shared/constants/locales'
 import { generateExcerpt } from '#layers/feedlog/shared/utils/markdown'
@@ -25,7 +26,7 @@ export default defineEventHandler(async (event): Promise<PagePaginatedList<PostL
   const db = useDB()
 
   const flat = async (rows: Array<{
-    id: string; slug: string; title: string; excerpt: string | null; status: string
+    id: string; slug: string; title: string; excerpt: string | null; status: string; visibility: string
     boardId: string | null; voteCount: number; commentCount: number; mergedCount: number
     authorId: string; authorName: string | null; authorImage: string | null
     authorIsAnonymous: boolean | null; createdAt: Date
@@ -72,6 +73,7 @@ export default defineEventHandler(async (event): Promise<PagePaginatedList<PostL
           title: r.title,
           excerpt: r.excerpt,
           status: r.status,
+          visibility: normalizeFeedbackVisibility(r.visibility),
           boardId: r.boardId,
           voteCount: r.voteCount,
           commentCount: r.commentCount,
@@ -117,6 +119,7 @@ export default defineEventHandler(async (event): Promise<PagePaginatedList<PostL
       title: post.title,
       excerpt: post.excerpt,
       status: post.status,
+      visibility: post.visibility,
       boardId: post.boardId,
       voteCount: post.voteCount,
       commentCount: post.commentCount,

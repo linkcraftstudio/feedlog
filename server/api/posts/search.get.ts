@@ -1,7 +1,9 @@
 import { eq, and, inArray, sql } from 'drizzle-orm'
 import { post, postSearch, user, vote } from '#layers/feedlog/server/db/schemas'
 import { parseStatusParam } from '#layers/feedlog/shared/types/post'
+import { normalizeFeedbackVisibility } from '#layers/feedlog/server/utils/feedback-visibility'
 import { postFilterConditions } from '#layers/feedlog/server/utils/postFilterConditions'
+import { isActiveTeamRole } from '#layers/feedlog/shared/utils/feedback-visibility'
 
 // GET /api/posts/search?q=&status= — Public semantic search over an org's feedback.
 //
@@ -18,7 +20,14 @@ export default defineEventHandler(async (event) => {
   const session = await getUserSession(event)
   const query = getQuery(event)
   const orgId = event.context.orgId!
-  const filter = { orgId, status: parseStatusParam(query.status), merged: 'canonical_only' as const }
+  const isStaff = isActiveTeamRole(await getOrgMemberRole(session, orgId))
+  setResponseHeader(event, 'Cache-Control', 'private, no-store')
+  const filter = {
+    orgId,
+    status: parseStatusParam(query.status),
+    viewerScope: { userId: session?.user.id, isTeamMember: isStaff },
+    merged: 'canonical_only' as const,
+  }
 
   const q = ((query.q as string | undefined) ?? '').trim()
   if (!q) return { data: [] as PostListItem[] }
@@ -47,6 +56,7 @@ export default defineEventHandler(async (event) => {
         title: post.title,
         excerpt: post.excerpt,
         status: post.status,
+        visibility: post.visibility,
         boardId: post.boardId,
         voteCount: post.voteCount,
         commentCount: post.commentCount,
@@ -82,6 +92,7 @@ export default defineEventHandler(async (event) => {
     title: r.title,
     excerpt: r.excerpt,
     status: r.status,
+    visibility: normalizeFeedbackVisibility(r.visibility),
     boardId: r.boardId,
     voteCount: r.voteCount,
     commentCount: r.commentCount,

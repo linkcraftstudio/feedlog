@@ -467,6 +467,7 @@
     "filter": {
       "status": "Status",
       "board": "Board",
+      "visibility": "Visibility",
       "merged": "Merged",
       "author": "Author",
       "created": "Created",
@@ -529,7 +530,7 @@
       "posts": "{count} posts",
       "noDescription": "No description",
       "deleteTitle": "Delete board “{name}”?",
-      "deleteDescription": "This action cannot be undone. Posts in this board will become uncategorized.",
+      "deleteDescription": "Existing feedback will be kept as unassigned (No board) with its visibility unchanged.",
       "editTitle": "Edit Board",
       "nameLabel": "Board Name",
       "descLabel": "Board Description",
@@ -2263,5 +2264,34 @@
       "failed": "Translation failed. Please try again.",
       "incompleteLocale": "Please complete both title and content for {lang}, or leave both empty."
     }
+  },
+  "privateFeedback": {
+    "public": "Public",
+    "private": "Private",
+    "visibility": "Visibility",
+    "defaultVisibilityLabel": "Default feedback visibility",
+    "defaultVisibilityHint": "Applies only to new feedback submitted to this board. Existing feedback is unaffected.",
+    "defaultPublicOption": "Public — visible on the public portal",
+    "defaultPrivateOption": "Private — visible only to the author and your team",
+    "defaultPrivateBadge": "Default: Private",
+    "bannerCustomer": "Only you and our team can see this feedback.",
+    "bannerTeam": "Only the author and your team can see this feedback. Voting is turned off.",
+    "votingDisabled": "Voting is turned off for private feedback",
+    "privateEmailHint": "Email updates are sent only to the author.",
+    "unmergeBeforeVisibility": "Please unmerge this feedback before changing its visibility.",
+    "confirmMakePublicTitle": "Switch feedback to Public?",
+    "confirmMakePublicDesc": "Please confirm the title, description, and comments contain no sensitive customer information before making it public.",
+    "confirmMakePublicBtn": "Make Public",
+    "confirmMakePrivateTitle": "Switch feedback to Private?",
+    "confirmMakePrivateDesc": "This feedback will be hidden from the public portal and roadmap, and other users will stop receiving updates.",
+    "confirmMakePrivateBtn": "Make Private",
+    "crossVisibilityDisabled": "Cannot merge public and private feedback",
+    "mergeSameAuthorOnly": "Private feedback can only be merged with private feedback from the same submitter",
+    "changelogPrivateWarning": "Private feedback selected. Make sure the generated changelog does not expose customer-specific or sensitive details.",
+    "notFoundTitle": "Feedback not found",
+    "notFoundGuestHint": "This feedback doesn't exist, or you may need to sign in to view it.",
+    "notFoundAuthedHint": "This feedback doesn't exist, or your current account doesn't have access to it.",
+    "switchAccount": "Switch account",
+    "backToFeedback": "Back to feedback"
   }
 }

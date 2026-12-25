@@ -15,7 +15,9 @@ export default defineEventHandler(async (event) => {
   const childrenLimit = Math.min(Number(query.childrenLimit) || 5, 20)
   const locale = typeof query.locale === 'string' ? query.locale : undefined
   const ids = parseUuidIdsParam(query.ids, 20)
-  const translate = await resolveReadTranslationContext(event, orgId, locale, { public: true })
+  const role = await getOrgMemberRole(session, orgId)
+  const translate = await resolveReadTranslationContext(event, orgId, locale, { public: true, isMember: Boolean(role) })
 
-  return listCommentThreads({ db: useDB(), orgId }, postId, { parentId, cursor, limit, sort, withChildren, childrenLimit, locale, ids, translate }, session?.user.id)
+  setResponseHeader(event, 'Cache-Control', 'private, no-store')
+  return listCommentThreads({ db: useDB(), orgId }, postId, { parentId, cursor, limit, sort, withChildren, childrenLimit, locale, ids, translate }, session?.user.id, role)
 })

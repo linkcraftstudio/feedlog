@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import { toast } from 'vue-sonner'
 import type { SimilarPost } from '#layers/feedlog/server/utils/similar'
 
 const props = defineProps<{
   postId: string
   postTitle: string
+  sourceVisibility?: FeedbackVisibility
+  sourceAuthorId?: string
   direction: 'bring' | 'push'
 }>()
 
@@ -86,6 +89,28 @@ async function handleMerge() {
   }
 }
 
+function blockReason(r: SimilarPost): MergeBlockReason | null {
+  return mergeBlockReason({ visibility: props.sourceVisibility, authorId: props.sourceAuthorId }, { visibility: r.visibility, authorId: r.author.id })
+}
+
+// Every similar post stays listed; the ones that can merge come first.
+const sortedResults = computed(() => {
+  const candidates = results.value.filter(r => r.id !== props.postId)
+  return [...candidates.filter(r => !blockReason(r)), ...candidates.filter(r => blockReason(r))]
+})
+
+function selectTarget(r: SimilarPost) {
+  const reason = blockReason(r)
+  if (reason) {
+    toast.warning(
+      t(reason === 'crossVisibility' ? 'privateFeedback.crossVisibilityDisabled' : 'privateFeedback.mergeSameAuthorOnly'),
+      { closeButton: false },
+    )
+    return
+  }
+  selectedId.value = selectedId.value === r.id ? null : r.id
+}
+
 function statusConfig(status: string) {
   return STATUS_CONFIG[status as keyof typeof STATUS_CONFIG] ?? STATUS_CONFIG.open
 }
@@ -128,16 +153,16 @@ function statusConfig(status: string) {
           <Spinner class="w-5 h-5 mb-2" />
           <p class="text-sm text-muted-foreground">{{ $t('post.merge.searching') }}</p>
         </div>
-        <div v-else-if="results.length === 0" class="flex flex-col items-center py-12 text-sm text-muted-foreground">
+        <div v-else-if="sortedResults.length === 0" class="flex flex-col items-center py-12 text-sm text-muted-foreground">
           {{ $t('post.merge.noResults') }}
         </div>
         <div v-else class="flex flex-col pb-4">
           <div
-            v-for="r in results"
+            v-for="r in sortedResults"
             :key="r.id"
             class="group relative flex items-start gap-4 p-4 rounded-xl transition-all cursor-pointer mb-1 border border-transparent"
             :class="selectedId === r.id ? 'bg-primary/5 !border-primary/10' : 'hover:bg-background'"
-            @click="selectedId = selectedId === r.id ? null : r.id"
+            @click="selectTarget(r)"
           >
             <!-- Radio circle -->
             <div class="mt-1 flex-shrink-0">
@@ -157,6 +182,13 @@ function statusConfig(status: string) {
                   >
                     {{ r.title }}
                   </h4>
+                  <span
+                    v-if="r.visibility === 'private'"
+                    class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold text-amber-700 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 shrink-0"
+                  >
+                    <Icon name="lucide:lock" size="10" />
+                    {{ $t('privateFeedback.private') }}
+                  </span>
                   <div class="flex items-center gap-3 text-muted-foreground/50 text-[12px] font-bold shrink-0">
                     <span class="flex items-center gap-0.5">
                       <Icon name="lucide:chevron-up" size="16" /> {{ r.voteCount }}

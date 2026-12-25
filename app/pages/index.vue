@@ -3,6 +3,9 @@ import type { PostUpdatedEvent } from '~/components/post/PostDetail.vue'
 import { resolveLocalizedWelcome } from '#layers/feedlog/shared/utils/multilingual'
 
 usePageOg({ kind: 'home' })
+if (import.meta.server) {
+  useResponseHeader('Cache-Control').value = 'private, no-store'
+}
 const { locale } = useI18n()
 const portalOrg = usePortalOrg() // for the sr-only <h1> below
 const feedbackTranslations = useFeedbackTranslations()
@@ -295,7 +298,8 @@ function onPostUpdated(updated: PostUpdatedEvent) {
 
   const previous = posts.value[idx]!
   if ((updated.boardId !== undefined && updated.boardId !== previous.boardId)
-    || (updated.status !== undefined && updated.status !== previous.status)) {
+    || (updated.status !== undefined && updated.status !== previous.status)
+    || (updated.visibility !== undefined && updated.visibility !== previous.visibility)) {
     void Promise.all([refreshBoardCounts(), boardStore.fetchBoards()])
   }
 
@@ -330,6 +334,8 @@ async function onPostCreated() {
 
 // Vote / unvote on list items
 async function handleVote(post: PostListItem) {
+  // Defensive: voting is closed on private feedback (the server answers 403).
+  if (post.visibility === 'private') return
   if (!await ensureIdentity('allowVote')) return
   const wasVoted = post.hasVoted
   post.hasVoted = !wasVoted
@@ -511,8 +517,18 @@ async function handleVote(post: PostListItem) {
         data-fdl-source="board-list"
         @click="openPostDetail(p)"
       >
-        <!-- Upvote button -->
+        <!-- Upvote button (locked on private feedback) -->
+        <div
+          v-if="p.visibility === 'private'"
+          class="w-[56px] h-[64px] shrink-0 rounded-md flex flex-col items-center justify-center gap-1 border border-border bg-secondary/40 text-muted-foreground select-none"
+          :title="$t('privateFeedback.votingDisabled')"
+          @click.stop
+        >
+          <Icon name="lucide:lock" size="16" class="opacity-70" />
+          <span class="font-heading font-bold text-[15px] leading-none">{{ p.voteCount }}</span>
+        </div>
         <button
+          v-else
           class="upvote-btn w-[56px] h-[64px] shrink-0 rounded-md flex flex-col items-center justify-center gap-1 border focus:outline-none"
           :class="p.hasVoted
             ? 'bg-primary text-primary-foreground border-primary shadow-sm'
@@ -546,10 +562,17 @@ async function handleVote(post: PostListItem) {
           </div>
 
           <!-- Title -->
-          <div class="flex items-center gap-2 mb-1.5">
+          <div class="flex items-center gap-2 mb-1.5 min-w-0">
             <h3 class="font-heading text-lg font-bold leading-tight truncate">
               {{ postDisplayTitle(p) }}
             </h3>
+            <span
+              v-if="p.visibility === 'private'"
+              class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold text-amber-700 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 shrink-0"
+            >
+              <Icon name="lucide:lock" size="11" />
+              {{ $t('privateFeedback.private') }}
+            </span>
             <!-- <span v-if="p.mergedCount > 0" class="inline-flex items-center gap-0.5 text-[10px] font-bold text-muted-foreground bg-secondary px-1.5 py-0.5 rounded shrink-0">
               <Icon name="lucide:git-merge" size="10" /> {{ p.mergedCount }}
             </span> -->

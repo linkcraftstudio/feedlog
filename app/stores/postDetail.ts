@@ -79,6 +79,7 @@ export const usePostDetailStore = defineStore('postDetail', () => {
       title: item.title,
       content: '',
       status: item.status,
+      visibility: item.visibility ?? 'public',
       boardId: item.boardId,
       voteCount: item.voteCount,
       commentCount: item.commentCount,
@@ -340,7 +341,7 @@ export const usePostDetailStore = defineStore('postDetail', () => {
 
   async function updatePost(
     slug: string,
-    data: { title?: string; content?: string; status?: string; boardId?: string | null },
+    data: { title?: string; content?: string; status?: string; boardId?: string | null; visibility?: FeedbackVisibility },
     isAdmin = false,
   ) {
     const p = posts.value[slug]
@@ -350,6 +351,7 @@ export const usePostDetailStore = defineStore('postDetail', () => {
     if (res.title) p.title = res.title
     if (res.content !== undefined) p.content = res.content
     if (res.status) p.status = res.status
+    if (res.visibility) p.visibility = res.visibility
     if (res.boardId !== undefined) p.boardId = res.boardId
     if (res.updatedAt) p.updatedAt = res.updatedAt
   }

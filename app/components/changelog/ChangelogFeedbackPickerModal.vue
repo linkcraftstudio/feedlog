@@ -5,6 +5,7 @@ interface FeedbackItem {
   title: string
   voteCount: number
   status: string
+  visibility?: FeedbackVisibility
 }
 
 const props = defineProps<{
@@ -14,7 +15,7 @@ const props = defineProps<{
 const open = defineModel<boolean>('open', { default: false })
 
 const emit = defineEmits<{
-  confirm: [items: { id: string; title: string }[]]
+  confirm: [items: { id: string; title: string; visibility?: FeedbackVisibility }[]]
 }>()
 
 const searchQuery = ref('')
@@ -75,9 +76,9 @@ function handleConfirm() {
   const items = localSelectedIds.value
     .map(id => {
       const src = sources.value.find(s => s.id === id)
-      return src ? { id: src.id, title: src.title } : null
+      return src ? { id: src.id, title: src.title, visibility: src.visibility } : null
     })
-    .filter(Boolean) as { id: string; title: string }[]
+    .filter(Boolean) as { id: string; title: string; visibility?: FeedbackVisibility }[]
   emit('confirm', items)
 }
 
@@ -157,6 +158,13 @@ function statusConfig(status: string) {
                   >
                     {{ source.title }}
                   </h4>
+                  <span
+                    v-if="source.visibility === 'private'"
+                    class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold text-amber-700 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 shrink-0"
+                  >
+                    <Icon name="lucide:lock" size="10" />
+                    {{ $t('privateFeedback.private') }}
+                  </span>
                   <div class="flex items-center gap-3 text-muted-foreground/50 text-[12px] font-bold shrink-0">
                     <span class="flex items-center gap-0.5">
                       <Icon name="lucide:chevron-up" size="16" /> {{ source.voteCount }}

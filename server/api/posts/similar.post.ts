@@ -1,4 +1,5 @@
 import { z } from 'zod/v4'
+import { isActiveTeamRole } from '#layers/feedlog/shared/utils/feedback-visibility'
 
 const schema = z.object({
   title: z.string().trim().min(1),
@@ -11,8 +12,9 @@ const schema = z.object({
 // Session optional, like every other read of this content: the submit modal
 // searches while the reporter types, and a guest identity is only minted once
 // they press submit — so this runs with nobody attached for the whole time the
-// form is being filled in. It returns the same posts the public list already
-// serves; the session only decides whether hasVoted can be filled in.
+// form is being filled in. Anonymous callers see public posts only; a signed-in
+// visitor also sees their own private posts (to spot their own duplicates);
+// active team members see everything so the merge dialog can list any target.
 export default defineEventHandler(async (event) => {
   const session = await getUserSession(event)
   const orgId = event.context.orgId!
@@ -23,7 +25,16 @@ export default defineEventHandler(async (event) => {
     : body.title
 
   const userId = session?.user.id
-  const limit = body.limit ?? 3
-  const data = await searchSimilarByText(text, { orgId, limit, userId })
+  const role = await getOrgMemberRole(session, orgId)
+  // Results differ per viewer: never share.
+  setResponseHeader(event, 'Cache-Control', 'private, no-store')
+  const data = await searchSimilarByText(text, {
+    orgId,
+    limit: body.limit ?? 3,
+    userId,
+    visibilityScope: isActiveTeamRole(role)
+      ? { mode: 'all' }
+      : userId ? { mode: 'author_or_public', authorId: userId } : { mode: 'public' },
+  })
   return { data }
 })

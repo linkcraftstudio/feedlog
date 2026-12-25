@@ -1,5 +1,5 @@
 import type { H3Event } from 'h3'
-import { assertMemberNotSuspended, isSuspendedMember } from './member-suspension'
+import { assertMemberNotSuspended, readActiveMemberRole } from './member-suspension'
 
 // `auth` is the better-auth instance, auto-imported from
 // server/utils/better-auth.ts by Nitro. No explicit import needed.
@@ -147,9 +147,10 @@ export async function getOrgMemberRole(
   if ((session.user as { isAnonymous?: boolean | null }).isAnonymous) return null
   const orgList = (session as { orgList?: { orgId: string; role: string }[] }).orgList
   const role = orgList?.find(o => o.orgId === orgId)?.role ?? null
-  // A suspended member is served as a non-member.
-  if (role && await isSuspendedMember(session.user.id, orgId)) return null
-  return role
+  if (!role) return null
+  // The cached orgList can lag up to 60s; the member row decides. A removed or
+  // suspended member is served as a non-member (this gates private feedback).
+  return readActiveMemberRole(session.user.id, orgId)
 }
 
 // Gate a dashboard surface on "current user is owner of this org". Used for

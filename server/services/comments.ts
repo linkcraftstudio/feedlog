@@ -3,6 +3,7 @@ import { cursorPage, type CursorPageInput } from './query-pagination'
 import { and, eq, inArray, or, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { comment, commentLike, post, user } from '../db/schemas'
+import { assertCanViewFeedback } from '../utils/feedback-visibility'
 import { contentError, isModerator, requireModerator, type ContentReader, type ContentContext } from './content-context'
 import { feedbackRecord } from './feedback'
 import { lockFeedback } from './feedback-lock'
@@ -17,6 +18,7 @@ export async function createComment(context: ContentContext, postId: string, bod
   const input = feedbackCommentSchema.parse(body)
   await lockFeedback(context)
   const feedback = await feedbackRecord(context, postId)
+  assertCanViewFeedback(feedback, { userId: context.userId, role: context.role })
   if (feedback.mergedTo) throw contentError(403, 'Cannot comment on merged feedback')
   let parentId = input.parentId ?? null
   let replyToId = input.replyToId ?? null
@@ -44,8 +46,13 @@ export async function createComment(context: ContentContext, postId: string, bod
   return { ...record!, hasLiked: false, author: { ...author!, isAnonymous: !!author?.isAnonymous, isAdmin: isModerator(context) } }
 }
 async function commentRecord(context: ContentContext, id: string) {
-  const [row] = await context.db.select({ comment }).from(comment).innerJoin(post, eq(post.id, comment.postId)).where(and(eq(comment.id, id), eq(post.orgId, context.orgId)))
+  const [row] = await context.db
+    .select({ comment, postVisibility: post.visibility, postAuthorId: post.authorId })
+    .from(comment)
+    .innerJoin(post, eq(post.id, comment.postId))
+    .where(and(eq(comment.id, id), eq(post.orgId, context.orgId)))
   if (!row || row.comment.type !== 'comment') throw contentError(404, 'Comment not found')
+  assertCanViewFeedback({ visibility: row.postVisibility, authorId: row.postAuthorId }, { userId: context.userId, role: context.role }, () => contentError(404, 'Comment not found'))
   return row.comment
 }
 export async function updateComment(context: ContentContext, id: string, content: string) {

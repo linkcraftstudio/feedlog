@@ -467,6 +467,7 @@
     "filter": {
       "status": "状态",
       "board": "看板",
+      "visibility": "可见性",
       "merged": "合并",
       "author": "提交人",
       "created": "创建时间",
@@ -529,7 +530,7 @@
       "posts": "{count} 条反馈",
       "noDescription": "暂无描述",
       "deleteTitle": "删除看板“{name}”?",
-      "deleteDescription": "此操作无法撤销。该看板下的反馈将变为未分类。",
+      "deleteDescription": "原有反馈将保留为未分类（无看板），公开/私密状态保持不变。",
       "editTitle": "编辑看板",
       "nameLabel": "看板名称",
       "descLabel": "看板描述",
@@ -2263,5 +2264,34 @@
       "failed": "翻译失败，请稍后重试。",
       "incompleteLocale": "请补全{lang}的标题和正文，或将两者都清空。"
     }
+  },
+  "privateFeedback": {
+    "public": "公开",
+    "private": "私密",
+    "visibility": "可见性",
+    "defaultVisibilityLabel": "新建反馈默认可见性",
+    "defaultVisibilityHint": "仅对后续提交到该看板的新反馈生效，不影响已有反馈。",
+    "defaultPublicOption": "公开 — 在公开门户展示",
+    "defaultPrivateOption": "私密 — 仅提交者本人与团队成员可见",
+    "defaultPrivateBadge": "默认私密",
+    "bannerCustomer": "仅你和我们的团队可以看到这条反馈。",
+    "bannerTeam": "仅提交者和团队成员可见，已关闭投票。",
+    "votingDisabled": "私密反馈已关闭投票",
+    "privateEmailHint": "邮件动态仅发送给提交者本人。",
+    "unmergeBeforeVisibility": "请先取消合并，再修改可见性。",
+    "confirmMakePublicTitle": "将该反馈切换为公开？",
+    "confirmMakePublicDesc": "公开后所有访客均可浏览和投票，请先确认标题、正文及评论中不包含客户敏感信息。",
+    "confirmMakePublicBtn": "确认公开",
+    "confirmMakePrivateTitle": "将该反馈切换为私密？",
+    "confirmMakePrivateDesc": "切换后该反馈将从公开门户和路线图中隐藏，且停止向其他用户发送更新通知。",
+    "confirmMakePrivateBtn": "确认设为私密",
+    "crossVisibilityDisabled": "公开反馈与私密反馈不能合并",
+    "mergeSameAuthorOnly": "私密反馈只能与同一提交者的私密反馈合并",
+    "changelogPrivateWarning": "已包含私密反馈，请确认生成的更新日志中未暴露客户专属或敏感信息。",
+    "notFoundTitle": "未找到该反馈",
+    "notFoundGuestHint": "该反馈不存在，或需要登录账号后才能查看。",
+    "notFoundAuthedHint": "该反馈不存在，或当前登录的账号无权查看。",
+    "switchAccount": "切换账号",
+    "backToFeedback": "返回反馈列表"
   }
 }

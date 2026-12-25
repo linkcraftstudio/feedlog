@@ -180,9 +180,10 @@ export async function getConversation(context: ContentReader, id: string) {
   const [assignee] = row.assigneeUserId
     ? await context.db.select({ id: user.id, name: user.name, image: user.image }).from(user).where(eq(user.id, row.assigneeUserId))
     : [null]
-  const sourceFeedback = await context.db.select({ id: post.id, slug: post.slug, title: post.title, status: post.status })
+  const sourceFeedbackRows = await context.db.select({ id: post.id, slug: post.slug, title: post.title, status: post.status, visibility: post.visibility })
     .from(post).where(and(eq(post.orgId, context.orgId), eq(post.sourceConversationId, id)))
     .orderBy(desc(post.createdAt), desc(post.id)).limit(20)
+  const sourceFeedback = sourceFeedbackRows.map(r => ({ ...r, visibility: r.visibility === 'private' ? ('private' as const) : ('public' as const) }))
   const preview = await listMessages(context, { conversationId: id, limit: 5, sort: 'created_desc' })
   return {
     id: row.id,

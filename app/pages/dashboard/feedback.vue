@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { PostUpdatedEvent } from '../../components/post/PostDetail.vue'
+
 definePageMeta({ layout: 'dashboard', middleware: 'admin' })
 
 const boardStore = useBoardStore()
@@ -11,7 +13,7 @@ const feedbackTranslations = useFeedbackTranslations()
 
 // ---- Filter system ----
 
-type FieldKey = 'status' | 'boardId' | 'author' | 'created' | 'merged'
+type FieldKey = 'status' | 'boardId' | 'visibility' | 'author' | 'created' | 'merged'
 
 const { data: authorsData } = await useFetch<{ data: { id: string, name: string | null, email: string | null, image: string | null }[] }>('/api/admin/posts/authors')
 const authors = computed(() => authorsData.value?.data ?? [])
@@ -26,6 +28,13 @@ const fieldDefs = computed(() => [
     options: [
       ...boards.value.map(b => ({ value: b.id, label: feedbackTranslations.getBoardName(b.id, boardMap.value.get(b.id) ?? b.name) })),
       { value: 'none', label: t('dashboard.filter.noBoard') },
+    ],
+  },
+  {
+    key: 'visibility' as FieldKey, kind: 'enum' as const, label: t('dashboard.filter.visibility'), icon: 'lucide:lock',
+    options: [
+      { value: 'public', label: t('privateFeedback.public') },
+      { value: 'private', label: t('privateFeedback.private') },
     ],
   },
   {
@@ -239,11 +248,11 @@ function openPostDetail(item: PostListItem) {
 }
 
 // Local update handlers
-function onPostUpdated(updated: { id: string; status?: string; boardId?: string | null; [key: string]: unknown }) {
+function onPostUpdated(updated: PostUpdatedEvent) {
   const list = postsData.value?.data
   if (!list) return
   const idx = list.findIndex(p => p.id === updated.id)
-  if (idx === -1) return
+  if (idx === -1 || !list[idx]) return
 
   const dropped = (field: EnumFilterField, value: string) => {
     const c = findCondition(conditions.value, field)
@@ -251,7 +260,8 @@ function onPostUpdated(updated: { id: string; status?: string; boardId?: string 
     return c.op === 'is' ? !c.values.includes(value) : c.values.includes(value)
   }
   if ((updated.status !== undefined && dropped('status', updated.status))
-    || (updated.boardId !== undefined && dropped('boardId', updated.boardId ?? 'none'))) {
+    || (updated.boardId !== undefined && dropped('boardId', updated.boardId ?? 'none'))
+    || (updated.visibility !== undefined && dropped('visibility', updated.visibility))) {
     list.splice(idx, 1)
     if (postsData.value?.pagination) postsData.value.pagination.total--
     return
@@ -420,9 +430,12 @@ function onPostDeleted(postId: string) {
             >
               <div class="flex items-start gap-3">
                 <!-- Vote -->
-                <div class="flex flex-col items-center justify-center w-10 h-10 rounded-lg bg-background border border-border shrink-0">
-                  <Icon name="lucide:chevron-up" size="12" class="text-muted-foreground" />
-                  <span class="text-[11px] font-bold leading-none">{{ fb.voteCount }}</span>
+                <div
+                  class="flex flex-col items-center justify-center w-10 h-10 rounded-lg bg-background border border-border shrink-0"
+                  :class="fb.visibility === 'private' ? 'opacity-60 text-muted-foreground' : ''"
+                >
+                  <Icon :name="fb.visibility === 'private' ? 'lucide:lock' : 'lucide:chevron-up'" size="12" class="text-muted-foreground" />
+                  <span class="text-[11px] font-bold leading-none mt-0.5">{{ fb.voteCount }}</span>
                 </div>
                 <!-- Content -->
                 <div class="flex-1 min-w-0">
@@ -436,6 +449,13 @@ function onPostDeleted(postId: string) {
                       }"
                     >
                       {{ $t(statusLabelKey(fb.status)) }}
+                    </span>
+                    <span
+                      v-if="fb.visibility === 'private'"
+                      class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold text-amber-700 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20"
+                    >
+                      <Icon name="lucide:lock" size="10" />
+                      {{ $t('privateFeedback.private') }}
                     </span>
                     <span v-if="fb.boardId" class="text-[10px] font-medium text-muted-foreground">
                       {{ displayBoardName(fb.boardId) }}
@@ -509,15 +529,28 @@ function onPostDeleted(postId: string) {
               >
                 <!-- Votes -->
                 <td class="px-2 py-4">
-                  <div class="flex flex-col items-center justify-center w-10 h-10 rounded-lg bg-background border border-border">
-                    <Icon name="lucide:chevron-up" size="14" class="text-muted-foreground" />
+                  <div
+                    class="flex flex-col items-center justify-center w-10 h-10 rounded-lg bg-background border border-border"
+                    :class="fb.visibility === 'private' ? 'opacity-60 text-muted-foreground' : ''"
+                    :title="fb.visibility === 'private' ? $t('privateFeedback.votingDisabled') : undefined"
+                  >
+                    <Icon :name="fb.visibility === 'private' ? 'lucide:lock' : 'lucide:chevron-up'" size="13" class="text-muted-foreground" />
                     <span class="text-xs font-bold">{{ fb.voteCount }}</span>
                   </div>
                 </td>
                 <!-- Title -->
                 <td class="px-2 py-4 overflow-hidden">
                   <div class="flex flex-col max-w-full">
-                    <span class="text-sm font-bold group-hover:text-primary transition-colors truncate">{{ displayTitle(fb) }}</span>
+                    <div class="flex items-center gap-2 min-w-0">
+                      <span class="text-sm font-bold group-hover:text-primary transition-colors truncate">{{ displayTitle(fb) }}</span>
+                      <span
+                        v-if="fb.visibility === 'private'"
+                        class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold text-amber-700 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 shrink-0"
+                      >
+                        <Icon name="lucide:lock" size="10" />
+                        {{ $t('privateFeedback.private') }}
+                      </span>
+                    </div>
                     <span class="text-[11px] text-muted-foreground truncate">{{ displayExcerpt(fb) }}</span>
                     <span v-if="isPostTranslating(fb)" class="mt-0.5 flex items-center gap-1 text-[10px] text-muted-foreground">
                       <Icon name="lucide:loader-2" size="10" class="animate-spin text-primary/70" />

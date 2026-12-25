@@ -486,7 +486,8 @@
         "before": "Avant",
         "after": "Après",
         "range": "Entre"
-      }
+      },
+      "visibility": "Visibilité"
     },
     "agent": {
       "title": "Agent IA",
@@ -529,7 +530,7 @@
       "posts": "{count} publications",
       "noDescription": "Aucune description",
       "deleteTitle": "Supprimer le tableau « {name} » ?",
-      "deleteDescription": "Cette action est irréversible. Les publications de ce tableau ne seront plus catégorisées.",
+      "deleteDescription": "Les retours existants seront conservés sans tableau et leur visibilité restera inchangée.",
       "editTitle": "Modifier le tableau",
       "nameLabel": "Nom du tableau",
       "descLabel": "Description du tableau",
@@ -2263,5 +2264,34 @@
       "failed": "Échec de la traduction. Veuillez réessayer.",
       "incompleteLocale": "Complétez le titre et le contenu pour {lang}, ou laissez les deux vides."
     }
+  },
+  "privateFeedback": {
+    "public": "Public",
+    "private": "Privé",
+    "visibility": "Visibilité",
+    "defaultVisibilityLabel": "Visibilité par défaut des nouveaux retours",
+    "defaultVisibilityHint": "S’applique uniquement aux nouveaux retours soumis dans ce tableau. Les retours existants ne sont pas affectés.",
+    "defaultPublicOption": "Public — visible sur le portail public",
+    "defaultPrivateOption": "Privé — visible uniquement par l’auteur et votre équipe",
+    "defaultPrivateBadge": "Par défaut : Privé",
+    "bannerCustomer": "Seuls vous et notre équipe pouvez voir ce retour.",
+    "bannerTeam": "Seuls l’auteur et votre équipe peuvent voir ce retour. Les votes sont désactivés.",
+    "votingDisabled": "Les votes sont désactivés pour les retours privés",
+    "privateEmailHint": "Les notifications par e-mail sont envoyées uniquement à l’auteur.",
+    "unmergeBeforeVisibility": "Veuillez annuler la fusion avant de modifier la visibilité.",
+    "confirmMakePublicTitle": "Passer ce retour en Public ?",
+    "confirmMakePublicDesc": "Veuillez vérifier que le titre, la description et les commentaires ne contiennent aucune information client sensible avant de le rendre public.",
+    "confirmMakePublicBtn": "Rendre public",
+    "confirmMakePrivateTitle": "Passer ce retour en Privé ?",
+    "confirmMakePrivateDesc": "Ce retour sera masqué du portail public et de la feuille de route, et les autres utilisateurs ne recevront plus de mises à jour.",
+    "confirmMakePrivateBtn": "Rendre privé",
+    "crossVisibilityDisabled": "Impossible de fusionner un retour public et un retour privé",
+    "mergeSameAuthorOnly": "Un retour privé ne peut être fusionné qu’avec un retour privé du même auteur",
+    "changelogPrivateWarning": "Retour privé sélectionné. Assurez-vous que les notes de version générées ne divulguent pas de détails sensibles.",
+    "notFoundTitle": "Commentaire introuvable",
+    "notFoundGuestHint": "Ce commentaire n’existe pas ou vous devez vous connecter pour le consulter.",
+    "notFoundAuthedHint": "Ce commentaire n’existe pas ou votre compte actuel n’y a pas accès.",
+    "switchAccount": "Changer de compte",
+    "backToFeedback": "Retour aux commentaires"
   }
 }

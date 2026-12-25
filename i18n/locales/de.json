@@ -486,7 +486,8 @@
         "before": "Vor",
         "after": "Nach",
         "range": "Zwischen"
-      }
+      },
+      "visibility": "Sichtbarkeit"
     },
     "agent": {
       "title": "KI-Agent",
@@ -529,7 +530,7 @@
       "posts": "{count} Beiträge",
       "noDescription": "Keine Beschreibung",
       "deleteTitle": "Board „{name}“ löschen?",
-      "deleteDescription": "Diese Aktion kann nicht rückgängig gemacht werden. Beiträge in diesem Board verlieren ihre Kategorie.",
+      "deleteDescription": "Vorhandenes Feedback bleibt ohne Board erhalten, die Sichtbarkeit bleibt unverändert.",
       "editTitle": "Board bearbeiten",
       "nameLabel": "Board-Name",
       "descLabel": "Board-Beschreibung",
@@ -2263,5 +2264,34 @@
       "failed": "Übersetzung fehlgeschlagen. Bitte erneut versuchen.",
       "incompleteLocale": "Bitte Titel und Inhalt für {lang} ausfüllen oder beide leer lassen."
     }
+  },
+  "privateFeedback": {
+    "public": "Öffentlich",
+    "private": "Privat",
+    "visibility": "Sichtbarkeit",
+    "defaultVisibilityLabel": "Standardsichtbarkeit für neues Feedback",
+    "defaultVisibilityHint": "Gilt nur für neues Feedback in diesem Board. Vorhandenes Feedback bleibt unverändert.",
+    "defaultPublicOption": "Öffentlich — im öffentlichen Portal sichtbar",
+    "defaultPrivateOption": "Privat — nur für den Autor und Ihr Team sichtbar",
+    "defaultPrivateBadge": "Standard: Privat",
+    "bannerCustomer": "Nur Sie und unser Team können dieses Feedback sehen.",
+    "bannerTeam": "Nur für den Autor und Ihr Team sichtbar. Abstimmungen sind deaktiviert.",
+    "votingDisabled": "Abstimmungen sind für privates Feedback deaktiviert",
+    "privateEmailHint": "E-Mail-Updates werden nur an den Autor gesendet.",
+    "unmergeBeforeVisibility": "Bitte heben Sie die Zusammenführung auf, bevor Sie die Sichtbarkeit ändern.",
+    "confirmMakePublicTitle": "Feedback auf Öffentlich umstellen?",
+    "confirmMakePublicDesc": "Bitte prüfen Sie vor der Veröffentlichung, dass Titel, Beschreibung und Kommentare keine vertraulichen Kundendaten enthalten.",
+    "confirmMakePublicBtn": "Veröffentlichen",
+    "confirmMakePrivateTitle": "Feedback auf Privat umstellen?",
+    "confirmMakePrivateDesc": "Dieses Feedback wird aus dem öffentlichen Portal und der Roadmap ausgeblendet, und andere Nutzer erhalten keine Updates mehr.",
+    "confirmMakePrivateBtn": "Auf Privat setzen",
+    "crossVisibilityDisabled": "Öffentliches und privates Feedback können nicht zusammengeführt werden",
+    "mergeSameAuthorOnly": "Privates Feedback kann nur mit privatem Feedback derselben Person zusammengeführt werden",
+    "changelogPrivateWarning": "Privates Feedback ausgewählt. Stellen Sie sicher, dass der Changelog keine vertraulichen Kundendaten enthält.",
+    "notFoundTitle": "Feedback nicht gefunden",
+    "notFoundGuestHint": "Dieses Feedback existiert nicht oder Sie müssen sich anmelden, um es anzuzeigen.",
+    "notFoundAuthedHint": "Dieses Feedback existiert nicht oder Ihr aktuelles Konto hat keinen Zugriff darauf.",
+    "switchAccount": "Konto wechseln",
+    "backToFeedback": "Zurück zum Feedback"
   }
 }

@@ -1,6 +1,8 @@
 import { eq } from 'drizzle-orm'
 import { useDB } from './db'
 import { post, postSearch, postSubscription, user } from '../db/schemas'
+import { normalizeFeedbackVisibility } from './feedback-visibility'
+import type { FeedbackVisibility } from '../../shared/utils/feedback-visibility'
 
 // Shared post creation: slug, excerpt, search row, author subscription.
 // Extracted so the widget's AI extraction path produces posts
@@ -14,6 +16,7 @@ export interface CreatePostInput {
   title: string
   content: string
   boardId?: string | null
+  visibility?: FeedbackVisibility
   // Admins don't subscribe to their own posts (see POST /api/posts).
   subscribeAuthor: boolean
 }
@@ -24,6 +27,7 @@ export interface CreatedPost {
   title: string
   content: string
   status: string
+  visibility: FeedbackVisibility
   boardId: string | null
   voteCount: number
   commentCount: number
@@ -54,6 +58,7 @@ export async function createPostRecord(
       slug,
       contentHash,
       boardId: input.boardId || null,
+      visibility: input.visibility ?? 'public',
       authorId: input.authorId,
     })
     .returning()
@@ -71,7 +76,7 @@ export async function createPostRecord(
       .onConflictDoNothing()
   }
 
-  return { ...created, contentHash }
+  return { ...created, visibility: normalizeFeedbackVisibility(created.visibility), contentHash }
 }
 
 export async function fetchPostAuthor(authorId: string) {

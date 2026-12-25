@@ -1,14 +1,14 @@
 // The one copy of the admin feedback filter conditions: the chip bar, the
 // quick-filter rail and the address bar all read and write this shape.
 
-export type EnumFilterField = 'status' | 'boardId' | 'author'
+export type EnumFilterField = 'status' | 'boardId' | 'author' | 'visibility'
 
 export type FilterCondition =
   | { field: EnumFilterField, op: 'is' | 'not', values: string[] }
   | { field: 'created', op: 'before' | 'after' | 'range', from?: string, to?: string }
   | { field: 'merged', value: string }
 
-const ENUM_FIELDS: EnumFilterField[] = ['status', 'boardId', 'author']
+const ENUM_FIELDS: EnumFilterField[] = ['status', 'boardId', 'author', 'visibility']
 
 function str(v: unknown): string | undefined {
   return typeof v === 'string' && v ? v : undefined

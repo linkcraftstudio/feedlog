@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { toast } from 'vue-sonner'
 import type { SimilarPost } from '#layers/feedlog/server/utils/similar'
 
 const props = defineProps<{
   postId: string
+  sourceVisibility?: FeedbackVisibility
+  sourceAuthorId?: string
   isAdmin?: boolean
 }>()
 
@@ -34,6 +37,29 @@ async function handleExpand() {
 
 onMounted(() => fetchSimilar())
 
+const { t } = useI18n()
+
+function blockReason(sp: SimilarPost): MergeBlockReason | null {
+  return mergeBlockReason({ visibility: props.sourceVisibility, authorId: props.sourceAuthorId }, { visibility: sp.visibility, authorId: sp.author.id })
+}
+
+// Admins see every similar post; the ones that can merge come first.
+const sortedPosts = computed(() => props.isAdmin
+  ? [...similarPosts.value.filter(sp => !blockReason(sp)), ...similarPosts.value.filter(sp => blockReason(sp))]
+  : similarPosts.value)
+
+function requestMerge(direction: 'bring' | 'push', sp: SimilarPost) {
+  const reason = blockReason(sp)
+  if (reason) {
+    toast.warning(
+      t(reason === 'crossVisibility' ? 'privateFeedback.crossVisibilityDisabled' : 'privateFeedback.mergeSameAuthorOnly'),
+      { closeButton: false },
+    )
+    return
+  }
+  emit('merge', direction, sp)
+}
+
 function statusConfig(status: string) {
   return STATUS_CONFIG[status as keyof typeof STATUS_CONFIG] ?? STATUS_CONFIG.open
 }
@@ -63,14 +89,23 @@ function statusConfig(status: string) {
     <!-- List -->
     <div v-else class="flex flex-col">
       <div
-        v-for="sp in similarPosts"
+        v-for="sp in sortedPosts"
         :key="sp.id"
         class="group py-4 first:pt-0 border-b border-border/40 last:border-b-0"
       >
         <div class="flex items-start justify-between gap-2">
-          <NuxtLink :to="localePath(`/p/${sp.slug}`)" class="text-sm font-bold hover:text-primary transition-colors leading-relaxed flex-1 min-w-0 break-words">
-            {{ sp.title }}
-          </NuxtLink>
+          <div class="flex-1 min-w-0">
+            <NuxtLink :to="localePath(`/p/${sp.slug}`)" class="text-sm font-bold hover:text-primary transition-colors leading-relaxed break-words">
+              {{ sp.title }}
+            </NuxtLink>
+            <span
+              v-if="sp.visibility === 'private'"
+              class="ml-1.5 inline-flex items-center gap-0.5 align-middle px-1.5 py-px rounded text-[9px] font-bold text-amber-700 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20"
+            >
+              <Icon name="lucide:lock" size="9" />
+              {{ $t('privateFeedback.private') }}
+            </span>
+          </div>
           <!-- Admin merge button -->
           <DropdownMenu v-if="isAdmin">
             <DropdownMenuTrigger as-child>
@@ -82,11 +117,11 @@ function statusConfig(status: string) {
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" class="min-w-[180px]">
-              <DropdownMenuItem class="text-xs font-bold gap-2" @click="emit('merge', 'bring', sp)">
+              <DropdownMenuItem class="text-xs font-bold gap-2" @click="requestMerge('bring', sp)">
                 <Icon name="lucide:arrow-down-left" size="14" />
                 {{ $t('post.merge.intoCurrent') }}
               </DropdownMenuItem>
-              <DropdownMenuItem class="text-xs font-bold gap-2" @click="emit('merge', 'push', sp)">
+              <DropdownMenuItem class="text-xs font-bold gap-2" @click="requestMerge('push', sp)">
                 <Icon name="lucide:arrow-up-right" size="14" />
                 {{ $t('post.merge.currentInto') }}
               </DropdownMenuItem>

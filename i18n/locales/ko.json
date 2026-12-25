@@ -486,7 +486,8 @@
         "before": "이전",
         "after": "이후",
         "range": "기간"
-      }
+      },
+      "visibility": "공개 범위"
     },
     "agent": {
       "title": "AI 에이전트",
@@ -529,7 +530,7 @@
       "posts": "게시물 {count}개",
       "noDescription": "설명 없음",
       "deleteTitle": "“{name}” 게시판을 삭제할까요?",
-      "deleteDescription": "이 작업은 되돌릴 수 없습니다. 이 게시판의 게시물은 미분류 상태가 됩니다.",
+      "deleteDescription": "기존 피드백은 미분류(보드 없음)로 유지되며 공개/비공개 상태는 변경되지 않습니다.",
       "editTitle": "게시판 편집",
       "nameLabel": "게시판 이름",
       "descLabel": "게시판 설명",
@@ -2263,5 +2264,34 @@
       "failed": "번역에 실패했습니다. 다시 시도해 주세요.",
       "incompleteLocale": "{lang}의 제목과 본문을 모두 입력하거나 모두 비워 주세요."
     }
+  },
+  "privateFeedback": {
+    "public": "공개",
+    "private": "비공개",
+    "visibility": "공개 범위",
+    "defaultVisibilityLabel": "새 피드백 기본 공개 범위",
+    "defaultVisibilityHint": "이후 이 보드에 제출되는 새 피드백에만 적용되며 기존 피드백에는 영향을 주지 않습니다.",
+    "defaultPublicOption": "공개 — 공개 포털에 표시",
+    "defaultPrivateOption": "비공개 — 작성자 본인과 팀원만 열람 가능",
+    "defaultPrivateBadge": "기본값: 비공개",
+    "bannerCustomer": "이 피드백은 회원님과 저희 팀만 볼 수 있습니다.",
+    "bannerTeam": "작성자와 팀원만 볼 수 있으며 투표가 비활성화되어 있습니다.",
+    "votingDisabled": "비공개 피드백에는 투표할 수 없습니다",
+    "privateEmailHint": "이메일 알림은 작성자 본인에게만 발송됩니다.",
+    "unmergeBeforeVisibility": "공개 범위를 변경하기 전에 먼저 병합을 해제해 주세요.",
+    "confirmMakePublicTitle": "피드백을 공개로 전환할까요?",
+    "confirmMakePublicDesc": "공개하기 전에 제목, 본문 및 댓글에 민감한 고객 정보가 포함되어 있지 않은지 확인해 주세요.",
+    "confirmMakePublicBtn": "공개로 전환",
+    "confirmMakePrivateTitle": "피드백을 비공개로 전환할까요?",
+    "confirmMakePrivateDesc": "공개 포털과 로드맵에서 숨겨지며 다른 사용자에게 더 이상 업데이트 알림이 발송되지 않습니다.",
+    "confirmMakePrivateBtn": "비공개로 전환",
+    "crossVisibilityDisabled": "공개 피드백과 비공개 피드백은 병합할 수 없습니다",
+    "mergeSameAuthorOnly": "비공개 피드백은 같은 작성자의 비공개 피드백과만 병합할 수 있습니다",
+    "changelogPrivateWarning": "비공개 피드백이 선택되었습니다. 생성된 변경 로그에 고객별 민감 정보가 노출되지 않도록 확인해 주세요.",
+    "notFoundTitle": "피드백을 찾을 수 없습니다",
+    "notFoundGuestHint": "이 피드백이 존재하지 않거나 확인하려면 로그인이 필요할 수 있습니다.",
+    "notFoundAuthedHint": "이 피드백이 존재하지 않거나 현재 계정에 접근 권한이 없습니다.",
+    "switchAccount": "계정 전환",
+    "backToFeedback": "피드백 목록으로 돌아가기"
   }
 }

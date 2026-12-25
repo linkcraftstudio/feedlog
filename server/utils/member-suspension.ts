@@ -11,6 +11,14 @@ export async function isSuspendedMember(userId: string, orgId: string): Promise<
   return !!row?.suspendedAt
 }
 
+// The member's current role straight from the member row: null once the member
+// was removed or suspended, even while the cached session still lists the org.
+export async function readActiveMemberRole(userId: string, orgId: string): Promise<string | null> {
+  const [row] = await useDB().select({ role: member.role, suspendedAt: member.suspendedAt }).from(member)
+    .where(and(eq(member.organizationId, orgId), eq(member.userId, userId))).limit(1)
+  return row && !row.suspendedAt ? row.role : null
+}
+
 function allowedForSuspended(event: H3Event): boolean {
   const path = event.path.split('?')[0]!
   const prefixes: string[] = useAppConfig().suspendedMemberAccess?.apis ?? []

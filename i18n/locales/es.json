@@ -486,7 +486,8 @@
         "before": "Antes de",
         "after": "Después de",
         "range": "Entre"
-      }
+      },
+      "visibility": "Visibilidad"
     },
     "agent": {
       "title": "Agente de IA",
@@ -529,7 +530,7 @@
       "posts": "{count} publicaciones",
       "noDescription": "Sin descripción",
       "deleteTitle": "¿Eliminar el tablero «{name}»?",
-      "deleteDescription": "Esta acción no se puede deshacer. Las publicaciones de este tablero pasarán a estar sin categoría.",
+      "deleteDescription": "Los comentarios existentes se conservarán sin tablero y su visibilidad no cambiará.",
       "editTitle": "Editar tablero",
       "nameLabel": "Nombre del tablero",
       "descLabel": "Descripción del tablero",
@@ -2263,5 +2264,34 @@
       "failed": "Error de traducción. Inténtalo de nuevo.",
       "incompleteLocale": "Completa el título y el contenido de {lang}, o deja ambos vacíos."
     }
+  },
+  "privateFeedback": {
+    "public": "Público",
+    "private": "Privado",
+    "visibility": "Visibilidad",
+    "defaultVisibilityLabel": "Visibilidad predeterminada de nuevos comentarios",
+    "defaultVisibilityHint": "Solo se aplica a los nuevos comentarios enviados a este tablero. Los existentes no se ven afectados.",
+    "defaultPublicOption": "Público — visible en el portal público",
+    "defaultPrivateOption": "Privado — visible solo para el autor y tu equipo",
+    "defaultPrivateBadge": "Predeterminado: Privado",
+    "bannerCustomer": "Solo tú y nuestro equipo pueden ver este comentario.",
+    "bannerTeam": "Solo el autor y tu equipo pueden ver este comentario. La votación está desactivada.",
+    "votingDisabled": "La votación está desactivada para comentarios privados",
+    "privateEmailHint": "Las actualizaciones por correo solo se envían al autor.",
+    "unmergeBeforeVisibility": "Separa este comentario antes de cambiar su visibilidad.",
+    "confirmMakePublicTitle": "¿Cambiar comentario a Público?",
+    "confirmMakePublicDesc": "Confirma que el título, la descripción y los comentarios no contengan información confidencial del cliente antes de hacerlo público.",
+    "confirmMakePublicBtn": "Hacer público",
+    "confirmMakePrivateTitle": "¿Cambiar comentario a Privado?",
+    "confirmMakePrivateDesc": "Este comentario se ocultará del portal público y de la hoja de ruta, y otros usuarios dejarán de recibir actualizaciones.",
+    "confirmMakePrivateBtn": "Hacer privado",
+    "crossVisibilityDisabled": "No se pueden fusionar comentarios públicos y privados",
+    "mergeSameAuthorOnly": "Los comentarios privados solo se pueden fusionar con comentarios privados de la misma persona",
+    "changelogPrivateWarning": "Se seleccionaron comentarios privados. Asegúrate de que el registro de cambios generado no exponga detalles sensibles del cliente.",
+    "notFoundTitle": "Comentario no encontrado",
+    "notFoundGuestHint": "Este comentario no existe o es posible que debas iniciar sesión para verlo.",
+    "notFoundAuthedHint": "Este comentario no existe o tu cuenta actual no tiene acceso.",
+    "switchAccount": "Cambiar de cuenta",
+    "backToFeedback": "Volver a comentarios"
   }
 }

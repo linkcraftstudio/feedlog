@@ -486,7 +486,8 @@
         "before": "Antes de",
         "after": "Depois de",
         "range": "Entre"
-      }
+      },
+      "visibility": "Visibilidade"
     },
     "agent": {
       "title": "Agente de IA",
@@ -529,7 +530,7 @@
       "posts": "{count} publicações",
       "noDescription": "Sem descrição",
       "deleteTitle": "Excluir o quadro “{name}”?",
-      "deleteDescription": "Esta ação não pode ser desfeita. As publicações deste quadro ficarão sem categoria.",
+      "deleteDescription": "Os feedbacks existentes serão mantidos sem quadro e sua visibilidade permanecerá inalterada.",
       "editTitle": "Editar quadro",
       "nameLabel": "Nome do quadro",
       "descLabel": "Descrição do quadro",
@@ -2263,5 +2264,34 @@
       "failed": "Falha na tradução. Tente novamente.",
       "incompleteLocale": "Preencha título e conteúdo para {lang}, ou deixe ambos vazios."
     }
+  },
+  "privateFeedback": {
+    "public": "Público",
+    "private": "Privado",
+    "visibility": "Visibilidade",
+    "defaultVisibilityLabel": "Visibilidade padrão para novos feedbacks",
+    "defaultVisibilityHint": "Aplica-se apenas a novos feedbacks enviados neste quadro. Os existentes não são afetados.",
+    "defaultPublicOption": "Público — visível no portal público",
+    "defaultPrivateOption": "Privado — visível apenas para o autor e sua equipe",
+    "defaultPrivateBadge": "Padrão: Privado",
+    "bannerCustomer": "Apenas você e nossa equipe podem ver este feedback.",
+    "bannerTeam": "Apenas o autor e sua equipe podem ver este feedback. A votação está desativada.",
+    "votingDisabled": "A votação está desativada para feedbacks privados",
+    "privateEmailHint": "As atualizações por e-mail são enviadas apenas ao autor.",
+    "unmergeBeforeVisibility": "Desfaça a mesclagem deste feedback antes de alterar a visibilidade.",
+    "confirmMakePublicTitle": "Mudar feedback para Público?",
+    "confirmMakePublicDesc": "Confirme que o título, a descrição e os comentários não contêm informações confidenciais do cliente antes de torná-lo público.",
+    "confirmMakePublicBtn": "Tornar público",
+    "confirmMakePrivateTitle": "Mudar feedback para Privado?",
+    "confirmMakePrivateDesc": "Este feedback será ocultado do portal público e do roteiro, e outros usuários deixarão de receber atualizações.",
+    "confirmMakePrivateBtn": "Tornar privado",
+    "crossVisibilityDisabled": "Não é possível mesclar feedbacks públicos e privados",
+    "mergeSameAuthorOnly": "Feedbacks privados só podem ser mesclados com feedbacks privados do mesmo autor",
+    "changelogPrivateWarning": "Feedback privado selecionado. Certifique-se de que o changelog gerado não exponha detalhes confidenciais do cliente.",
+    "notFoundTitle": "Feedback não encontrado",
+    "notFoundGuestHint": "Este feedback não existe ou talvez seja necessário entrar para visualizá-lo.",
+    "notFoundAuthedHint": "Este feedback não existe ou sua conta atual não tem acesso a ele.",
+    "switchAccount": "Trocar de conta",
+    "backToFeedback": "Voltar para feedbacks"
   }
 }

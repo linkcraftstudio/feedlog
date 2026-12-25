@@ -1,5 +1,7 @@
 import { timestampCursorKey } from './query-pagination'
 import { feedbackSummaryFields } from './feedback-queries'
+import { assertCanViewFeedback, canViewFeedback, normalizeFeedbackVisibility } from '../utils/feedback-visibility'
+import type { FeedbackVisibility } from '../../shared/utils/feedback-visibility'
 import { postFilterConditions, type PostFilter } from '../utils/postFilterConditions'
 import { eq, and, desc, asc, sql, inArray } from 'drizzle-orm'
 import { post, user, vote, conversation } from '../db/schemas'
@@ -68,15 +70,21 @@ async function hydratePostTranslations(
 
 export async function listPublicFeedback(
   context: ContentReader,
-  input: { boardId?: string; status?: string[]; sort: string; order: string; cursor?: string; pageSize: number; locale?: string; ids?: string[]; translate?: ReadTranslateControl },
+  input: { boardId?: string; status?: string[]; sort: string; order: string; cursor?: string; pageSize: number; locale?: string; ids?: string[]; translate?: ReadTranslateControl; includePrivate?: boolean; publicOnly?: boolean; isTeamMember?: boolean },
   viewerId?: string,
 ) {
   const { db, orgId } = context
   const { boardId, status, sort, order, cursor, pageSize, ids, translate } = input
-  // Default: exclude merged posts
+  // Public roadmap pagination explicitly sets publicOnly; otherwise the portal
+  // shows public feedback + the signed-in author's own private feedback (or all
+  // feedback for verified active team members).
+  const visibility: FeedbackVisibility[] | undefined = input.publicOnly ? ['public'] : undefined
+  const viewerScope = input.publicOnly
+    ? undefined
+    : { userId: viewerId, isTeamMember: Boolean(input.isTeamMember || input.includePrivate) }
   const conditions = ids?.length
-    ? postFilterConditions({ orgId })
-    : postFilterConditions({ orgId, boardId: boardId ? [boardId] : undefined, status })
+    ? postFilterConditions({ orgId, visibility, viewerScope })
+    : postFilterConditions({ orgId, visibility, viewerScope, boardId: boardId ? [boardId] : undefined, status })
 
   if (ids?.length) {
     conditions.push(inArray(post.id, ids))
@@ -154,6 +162,7 @@ export async function listPublicFeedback(
       title: r.title,
       excerpt: r.excerpt,
       status: r.status,
+      visibility: normalizeFeedbackVisibility(r.visibility),
       boardId: r.boardId,
       voteCount: r.voteCount,
       commentCount: r.commentCount,
@@ -192,6 +201,7 @@ export async function getFeedbackDetail(context: ContentReader, slug: string, vi
       title: post.title,
       content: post.content,
       status: post.status,
+      visibility: post.visibility,
       boardId: post.boardId,
       voteCount: post.voteCount,
       commentCount: post.commentCount,
@@ -214,6 +224,7 @@ export async function getFeedbackDetail(context: ContentReader, slug: string, vi
   if (!row) {
     throw createError({ statusCode: 404, message: 'Post not found' })
   }
+  assertCanViewFeedback({ visibility: row.visibility, authorId: row.authorId }, { userId: viewerId, role }, () => createError({ statusCode: 404, message: 'Post not found' }))
 
   // hasVoted: for canonical posts, check across merge family tree
   let hasVoted = false
@@ -279,11 +290,13 @@ export async function getFeedbackDetail(context: ContentReader, slug: string, vi
   let canonicalPost: { slug: string; title: string } | undefined
   if (row.mergedTo) {
     const [cp] = await db
-      .select({ slug: post.slug, title: post.title })
+      .select({ slug: post.slug, title: post.title, visibility: post.visibility, authorId: post.authorId })
       .from(post)
       .where(eq(post.id, row.mergedTo))
       .limit(1)
-    if (cp) canonicalPost = cp
+    if (cp && canViewFeedback(cp, { userId: viewerId, role })) {
+      canonicalPost = { slug: cp.slug, title: cp.title }
+    }
   }
 
   const targetLocale = normalizeLocale(localeInput)
@@ -297,6 +310,7 @@ export async function getFeedbackDetail(context: ContentReader, slug: string, vi
     title: row.title,
     content: row.content,
     status: row.status,
+    visibility: normalizeFeedbackVisibility(row.visibility),
     boardId: row.boardId,
     voteCount: row.voteCount,
     commentCount: row.commentCount,
@@ -388,6 +402,7 @@ export async function listManagementFeedback(context: ContentReader, input: { fi
         title: r.title,
         excerpt: r.excerpt,
         status: r.status,
+        visibility: normalizeFeedbackVisibility(r.visibility),
         boardId: r.boardId,
         voteCount: r.voteCount,
         commentCount: r.commentCount,
@@ -423,14 +438,17 @@ interface RoadmapColumn {
 type RoadmapResponse = Record<typeof ROADMAP_STATUSES[number], RoadmapColumn>
 
 
-export async function getRoadmap(context: ContentReader, boardId?: string, viewerId?: string, localeInput?: string, translate?: ReadTranslateControl) {
+export async function getRoadmap(context: ContentReader, boardId?: string, viewerId?: string, localeInput?: string, translate?: ReadTranslateControl, isTeamMember = false) {
   const { db, orgId } = context
+  // Matches the portal feed: guests see public only, signed-in customers see
+  // public + their own private feedback, and active team members see all.
+  const viewerScope = { userId: viewerId, isTeamMember }
   // Build board filter condition
   const boardCondition = boardId ? eq(post.boardId, boardId) : undefined
 
   // Query 1: UNION ALL — top 20 per status by votes
   const statusQueries = ROADMAP_STATUSES.map(status => {
-    const conditions = postFilterConditions({ orgId, status: [status] })
+    const conditions = postFilterConditions({ orgId, status: [status], viewerScope })
     if (boardCondition) conditions.push(boardCondition)
 
     return db
@@ -441,6 +459,7 @@ export async function getRoadmap(context: ContentReader, boardId?: string, viewe
         excerpt: post.excerpt,
         content: post.content,
         status: post.status,
+        visibility: post.visibility,
         boardId: post.boardId,
         voteCount: post.voteCount,
         commentCount: post.commentCount,
@@ -460,7 +479,7 @@ export async function getRoadmap(context: ContentReader, boardId?: string, viewe
   })
 
   // Query 2: counts per status
-  const countConditions = postFilterConditions({ orgId, status: [...ROADMAP_STATUSES] })
+  const countConditions = postFilterConditions({ orgId, status: [...ROADMAP_STATUSES], viewerScope })
   if (boardCondition) countConditions.push(boardCondition)
 
   const [results, counts] = await Promise.all([
@@ -511,6 +530,7 @@ export async function getRoadmap(context: ContentReader, boardId?: string, viewe
         title: r.title,
         excerpt: r.excerpt,
         status: r.status,
+        visibility: normalizeFeedbackVisibility(r.visibility),
         boardId: r.boardId,
         voteCount: r.voteCount,
         commentCount: r.commentCount,

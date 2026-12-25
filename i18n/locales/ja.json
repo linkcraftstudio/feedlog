@@ -486,7 +486,8 @@
         "before": "より前",
         "after": "より後",
         "range": "範囲内"
-      }
+      },
+      "visibility": "公開範囲"
     },
     "agent": {
       "title": "AI エージェント",
@@ -529,7 +530,7 @@
       "posts": "{count}件の投稿",
       "noDescription": "説明なし",
       "deleteTitle": "ボード「{name}」を削除しますか？",
-      "deleteDescription": "この操作は取り消せません。このボード内の投稿は未分類になります。",
+      "deleteDescription": "既存のフィードバックは未分類（ボードなし）として保持され、公開・非公開の状態は変わりません。",
       "editTitle": "ボードを編集",
       "nameLabel": "ボード名",
       "descLabel": "ボードの説明",
@@ -2263,5 +2264,34 @@
       "failed": "翻訳に失敗しました。もう一度お試しください。",
       "incompleteLocale": "{lang}のタイトルと本文の両方を入力するか、両方空にしてください。"
     }
+  },
+  "privateFeedback": {
+    "public": "公開",
+    "private": "非公開",
+    "visibility": "公開範囲",
+    "defaultVisibilityLabel": "新規フィードバックのデフォルト公開範囲",
+    "defaultVisibilityHint": "今後このボードに投稿される新規フィードバックにのみ適用され、既存の投稿には影響しません。",
+    "defaultPublicOption": "公開 — 公開ポータルに表示",
+    "defaultPrivateOption": "非公開 — 投稿者本人とチームメンバーのみ閲覧可能",
+    "defaultPrivateBadge": "デフォルト: 非公開",
+    "bannerCustomer": "このフィードバックはあなたとサポートチームのみが閲覧できます。",
+    "bannerTeam": "投稿者本人とチームメンバーのみ閲覧可能です。投票は無効になっています。",
+    "votingDisabled": "非公開フィードバックへの投票は無効です",
+    "privateEmailHint": "メール通知は投稿者本人にのみ送信されます。",
+    "unmergeBeforeVisibility": "公開範囲を変更する前にマージを解除してください。",
+    "confirmMakePublicTitle": "フィードバックを公開に切り替えますか？",
+    "confirmMakePublicDesc": "公開する前に、タイトル・本文・コメントに顧客の機密情報が含まれていないことを確認してください。",
+    "confirmMakePublicBtn": "公開する",
+    "confirmMakePrivateTitle": "フィードバックを非公開に切り替えますか？",
+    "confirmMakePrivateDesc": "公開ポータルとロードマップから非表示になり、他のユーザーへの更新通知が停止されます。",
+    "confirmMakePrivateBtn": "非公開にする",
+    "crossVisibilityDisabled": "公開フィードバックと非公開フィードバックはマージできません",
+    "mergeSameAuthorOnly": "非公開フィードバックは同じ投稿者の非公開フィードバックとのみマージできます",
+    "changelogPrivateWarning": "非公開フィードバックが選択されています。生成された更新履歴に顧客固有の情報や機密情報が含まれていないことを確認してください。",
+    "notFoundTitle": "フィードバックが見つかりません",
+    "notFoundGuestHint": "このフィードバックは存在しないか、表示するにはサインインが必要です。",
+    "notFoundAuthedHint": "このフィードバックは存在しないか、現在のアカウントにアクセス権がありません。",
+    "switchAccount": "アカウントを切り替え",
+    "backToFeedback": "フィードバック一覧に戻る"
   }
 }

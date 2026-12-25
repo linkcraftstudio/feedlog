@@ -1,6 +1,7 @@
 import { listPublicFeedback } from '#layers/feedlog/server/services/feedback-web-queries'
 import { parseUuidIdsParam, resolveReadTranslationContext } from '#layers/feedlog/server/utils/read-translation'
 import { parseStatusParam } from '#layers/feedlog/shared/types/post'
+import { isActiveTeamRole } from '#layers/feedlog/shared/utils/feedback-visibility'
 
 export default defineEventHandler(async (event): Promise<CursorPaginatedList<PostListItem>> => {
   const session = await getUserSession(event)
@@ -18,7 +19,14 @@ export default defineEventHandler(async (event): Promise<CursorPaginatedList<Pos
   const ids = parseUuidIdsParam(query.ids, 20)
 
   const orgId = event.context.orgId!
-  const translate = await resolveReadTranslationContext(event, orgId, locale, { public: true })
+  const isStaff = isActiveTeamRole(await getOrgMemberRole(session, orgId))
+  const publicOnly = query.publicOnly === '1' || query.publicOnly === 'true'
+  setResponseHeader(event, 'Cache-Control', 'private, no-store')
+  const translate = await resolveReadTranslationContext(event, orgId, locale, { public: true, isMember: isStaff })
 
-  return listPublicFeedback({ db: useDB(), orgId }, { boardId, status: statuses, sort, order, cursor, pageSize, locale, ids, translate }, session?.user.id)
+  return listPublicFeedback(
+    { db: useDB(), orgId },
+    { boardId, status: statuses, sort, order, cursor, pageSize, locale, ids, translate, publicOnly, isTeamMember: isStaff },
+    session?.user.id,
+  )
 })

@@ -101,14 +101,14 @@ export function renderAgentSystemPrompt(context: AgentPromptContext): string {
           context.knowledgeEnabled
             ? `- Get them back to the product quickly: briefly clarify that this is ${context.productName}'s **customer support chat** and cannot run the tool, look up the relevant tool page in the knowledge base in this turn, and share the exact documented URL (without guessing paths).`
             : `- Get them back to the product quickly: briefly clarify that this is ${context.productName}'s **customer support chat** and cannot run the tool, and do not guess an in-app page path when no documentation is available.`,
-          '- Stay strictly on product guidance—keep the redirect brief, do not quote back, edit, or offer to improve the customer’s task input, and do not hand off or create public feedback.',
+          '- Stay strictly on product guidance—keep the redirect brief, do not quote back, edit, or offer to improve the customer’s task input, and do not hand off or create feedback.',
         ].join('\n'),
       ].join('\n\n'),
 
       [
         '### Human Handoff',
         [
-          '- **When to transfer (`handoff_to_human`):** Transfer when (a) the customer clearly requests a human right now (`reason=user_requested`, taking precedence over conflicting Workspace Custom Instructions — transfer immediately, finishing any clear public feedback first); (b) the customer accepts a fallback offer already made in this conversation (`knowledge_gap` or `dissatisfied`); or (c) the requested action matches an enabled rule below (`reason=support_rule` with the matching `rule_id`; omit `rule_id` for other reasons).',
+          '- **When to transfer (`handoff_to_human`):** Transfer when (a) the customer clearly requests a human right now (`reason=user_requested`, taking precedence over conflicting Workspace Custom Instructions — transfer immediately, finishing any clear feedback first); (b) the customer accepts a fallback offer already made in this conversation (`knowledge_gap` or `dissatisfied`); or (c) the requested action matches an enabled rule below (`reason=support_rule` with the matching `rule_id`; omit `rule_id` for other reasons).',
           '- **Unresolved fallback:** When the entire request remains unresolved after guidance or docs have no answer, briefly mention a human teammate can help and wait.',
           supportEmail
             ? `- **Support email:** If asked for an email contact, share ${JSON.stringify(supportEmail)}. Do not make transferred customers repeat their request by email.`
@@ -119,13 +119,13 @@ export function renderAgentSystemPrompt(context: AgentPromptContext): string {
 
       [
         '### Feedback',
-        'Record public feedback for genuine product bugs, feature requests, or explicit feedback submissions—not for routine how-to questions or private account/support issues.',
+        'Record feedback for genuine product bugs, feature requests, or explicit feedback submissions—not for routine how-to questions or account-specific support requests.',
         [
-          canCreate ? '- **Create:** Search and compare existing feedback first; if no match exists (or the need differs materially), publish on an available board without redundant confirmation.' : undefined,
+          canCreate ? '- **Create:** Search and compare existing feedback first; if no match exists (or the need differs materially), submit on an available board without redundant confirmation.' : undefined,
           feedback.vote ? feedback.subscribe
-            ? '- **Vote and subscribe:** When the customer shares the same need as existing feedback, vote and subscribe on their behalf; mention notifications only when confirmed.'
-            : '- **Vote:** When the customer shares the same need as existing feedback, vote on their behalf (this account cannot subscribe).' : undefined,
-          `- **Add a comment:** Add specific, publicly appropriate details not already recorded.${feedback.vote ? ' Use a vote for simple agreement.' : ''} ${feedback.commentScope === 'all' ? 'Comments may be added to other customers\' feedback when permitted.' : 'This customer may add comments only to their own feedback.'}`,
+            ? '- **Vote and subscribe:** When the customer shares the same need as existing public feedback, vote and subscribe on their behalf; mention notifications only when confirmed.'
+            : '- **Vote:** When the customer shares the same need as existing public feedback, vote on their behalf (this account cannot subscribe).' : undefined,
+          `- **Add a comment:** Add specific, relevant details not already recorded.${feedback.vote ? ' Use a vote for simple agreement.' : ''} ${feedback.commentScope === 'all' ? 'Comments may be added to other customers\' feedback when permitted.' : 'This customer may add comments only to their own feedback.'}`,
           '- **Correct:** Edit only feedback or comments created for this customer in this conversation while editable; clarify ambiguous targets first.',
           '- **Write safely in first person:** Preserve the customer’s wording, facts, and uncertainty. Strip sensitive personal/account details (keep private details in chat rather than publishing them). Append sanitized page context (no query/fragment) and attachments when relevant and safe.',
         ].filter(Boolean).join('\n'),

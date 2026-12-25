@@ -486,7 +486,8 @@
         "before": "Trước",
         "after": "Sau",
         "range": "Trong khoảng"
-      }
+      },
+      "visibility": "Chế độ hiển thị"
     },
     "agent": {
       "title": "Trợ lý AI",
@@ -529,7 +530,7 @@
       "posts": "{count} bài viết",
       "noDescription": "Không có mô tả",
       "deleteTitle": "Xóa bảng “{name}”?",
-      "deleteDescription": "Hành động này không thể hoàn tác. Các bài viết trong bảng này sẽ trở thành chưa phân loại.",
+      "deleteDescription": "Các phản hồi hiện có sẽ được giữ lại ở trạng thái chưa phân loại và chế độ hiển thị không đổi.",
       "editTitle": "Chỉnh sửa bảng",
       "nameLabel": "Tên bảng",
       "descLabel": "Mô tả bảng",
@@ -2263,5 +2264,34 @@
       "failed": "Dịch thất bại. Vui lòng thử lại.",
       "incompleteLocale": "Vui lòng nhập đủ tiêu đề và nội dung cho {lang}, hoặc để trống cả hai."
     }
+  },
+  "privateFeedback": {
+    "public": "Công khai",
+    "private": "Riêng tư",
+    "visibility": "Chế độ hiển thị",
+    "defaultVisibilityLabel": "Chế độ hiển thị mặc định cho phản hồi mới",
+    "defaultVisibilityHint": "Chỉ áp dụng cho phản hồi mới gửi vào bảng này. Phản hồi hiện có không bị ảnh hưởng.",
+    "defaultPublicOption": "Công khai — hiển thị trên cổng công khai",
+    "defaultPrivateOption": "Riêng tư — chỉ người gửi và nhóm của bạn mới thấy",
+    "defaultPrivateBadge": "Mặc định: Riêng tư",
+    "bannerCustomer": "Chỉ bạn và nhóm của chúng tôi mới có thể xem phản hồi này.",
+    "bannerTeam": "Chỉ người gửi và thành viên nhóm mới thấy phản hồi này. Đã tắt bình chọn.",
+    "votingDisabled": "Đã tắt bình chọn cho phản hồi riêng tư",
+    "privateEmailHint": "Email cập nhật chỉ được gửi cho người gửi.",
+    "unmergeBeforeVisibility": "Vui lòng hủy gộp phản hồi này trước khi đổi chế độ hiển thị.",
+    "confirmMakePublicTitle": "Chuyển phản hồi sang Công khai?",
+    "confirmMakePublicDesc": "Vui lòng xác nhận tiêu đề, nội dung và bình luận không chứa thông tin nhạy cảm của khách hàng trước khi công khai.",
+    "confirmMakePublicBtn": "Công khai",
+    "confirmMakePrivateTitle": "Chuyển phản hồi sang Riêng tư?",
+    "confirmMakePrivateDesc": "Phản hồi này sẽ được ẩn khỏi cổng công khai và lộ trình, đồng thời ngừng gửi cập nhật cho người dùng khác.",
+    "confirmMakePrivateBtn": "Đặt riêng tư",
+    "crossVisibilityDisabled": "Không thể gộp phản hồi công khai và riêng tư",
+    "mergeSameAuthorOnly": "Phản hồi riêng tư chỉ có thể gộp với phản hồi riêng tư của cùng người gửi",
+    "changelogPrivateWarning": "Đã chọn phản hồi riêng tư. Hãy đảm bảo nhật ký thay đổi được tạo không làm lộ thông tin nhạy cảm của khách hàng.",
+    "notFoundTitle": "Không tìm thấy phản hồi",
+    "notFoundGuestHint": "Phản hồi này không tồn tại hoặc bạn cần đăng nhập để xem.",
+    "notFoundAuthedHint": "Phản hồi này không tồn tại hoặc tài khoản hiện tại của bạn không có quyền truy cập.",
+    "switchAccount": "Chuyển tài khoản",
+    "backToFeedback": "Quay lại danh sách phản hồi"
   }
 }
