@@ -159,7 +159,17 @@ export async function consumeInbox(runtime: SchedulerRuntime, transport: DelayTr
   const claimSettled = new Promise<void>(resolve => { releaseClaim = resolve })
   const work: Promise<unknown>[] = []
   const webSourceClaims: Promise<void>[] = []
-  for (let i = 0; i < webSourceConcurrency(); i++) {
+  // Pre-check available web-source capacity and due work in one lightweight
+  // query so 5-second recovery wakes while capacity is full do not spawn 8
+  // redundant advisory-lock claim transactions.
+  const limit = webSourceConcurrency()
+  const { rows: [webState] } = await runtime.pool.query<{ active: number; due_pages: number; due_sites: number }>(`SELECT
+    (SELECT count(*)::int FROM scheduled_task WHERE kind='web_page' AND status='processing' AND schedule_at>clock_timestamp()) AS active,
+    (SELECT count(*)::int FROM scheduled_task WHERE kind='web_page' AND status IN ('pending','processing') AND schedule_at<=clock_timestamp()) AS due_pages,
+    (SELECT count(*)::int FROM scheduled_task WHERE kind='ai_training_website' AND status IN ('pending','processing') AND schedule_at<=clock_timestamp()) AS due_sites`)
+  const freeSlots = Math.max(0, limit - (webState?.active ?? 0))
+  const webWorkers = Math.min(limit, Math.min(freeSlots, webState?.due_pages ?? 0) + (webState?.due_sites ?? 0))
+  for (let i = 0; i < webWorkers; i++) {
     let releaseWebSourceClaim = () => {}
     webSourceClaims.push(new Promise<void>(resolve => { releaseWebSourceClaim = resolve }))
     work.push((async () => {
@@ -205,14 +215,34 @@ export async function consumeInbox(runtime: SchedulerRuntime, transport: DelayTr
   return { busy: false }
 }
 
-// Each background invocation owns its pool; Workers cannot reuse request sockets.
+const nodeSchedulerPools = new Map<string, Pool>()
+
+// Workers cannot reuse request sockets, so each invocation owns and closes its
+// pool. On Node.js, share one bounded pool per connection string so overlapping
+// background wakes do not multiply PostgreSQL connections.
 export async function withScheduledRuntime<T>(context: InboxTaskContext, publishInboxEvent: ((event: InboxEvent) => void) | undefined, action: (runtime: SchedulerRuntime) => Promise<T>, options?: { max?: number }) {
   const worker = import.meta.preset?.startsWith('cloudflare') || !!context.cloudflare
   const connectionString = worker ? context.cloudflare?.env?.POSTGRES?.connectionString : process.env.DATABASE_URL
   if (!connectionString) throw new Error('Inbox scheduler database is not configured')
-  const pool = new Pool({ connectionString, max: options?.max ?? 4, application_name: 'feedlog-inbox-task', connectionTimeoutMillis: 10000, statement_timeout: 20000 })
-  try { return await action({ pool, publishInboxEvent }) }
-  finally { await pool.end() }
+  if (worker) {
+    const pool = new Pool({ connectionString, max: options?.max ?? 4, application_name: 'feedlog-inbox-task', connectionTimeoutMillis: 10000, statement_timeout: 20000 })
+    try { return await action({ pool, publishInboxEvent }) }
+    finally { await pool.end() }
+  }
+  let pool = nodeSchedulerPools.get(connectionString)
+  if (!pool) {
+    pool = new Pool({
+      connectionString,
+      max: Math.max(8, webSourceConcurrency() + 4),
+      application_name: 'feedlog-inbox-task',
+      connectionTimeoutMillis: 10000,
+      statement_timeout: 20000,
+      idleTimeoutMillis: 30000,
+      allowExitOnIdle: true,
+    })
+    nodeSchedulerPools.set(connectionString, pool)
+  }
+  return await action({ pool, publishInboxEvent })
 }
 
 export async function runScheduledInbox(context: InboxTaskContext = {}, publishInboxEvent?: (event: InboxEvent) => void) {
