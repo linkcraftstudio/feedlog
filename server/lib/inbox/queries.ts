@@ -7,6 +7,7 @@ import { resolveBrandGlossary, resolveMultilingual } from '../../../shared/utils
 import { hasSamplePrefix } from '../../../shared/utils/sample-prefix'
 import type { listInput, mentionsInput, pageInput } from '../../../shared/inbox/schemas'
 import { isTranslationConfigured, resolveStaticSampleTranslation, type TranslationCacheDb } from '../translation'
+import { isPlaceholderExternalEmail } from '../integrations/slack-identity'
 import { conversationResult, takeoverPendingSql, type InboxRuntime, type ConversationRow } from './service'
 import { applyConversationItemFields, extractConversationItemFields, translateConversationItems } from './translation'
 
@@ -58,9 +59,10 @@ export async function listConversations(
 ) {
   const requestedIds = parseUuidList(input.ids, 20)
   const effectiveQueue = input.queue ?? 'all'
+  const effectiveChannel = input.channel ?? 'all'
   const effectiveSort = input.sort ?? (effectiveQueue === 'unassigned' ? 'waiting_asc' : 'activity_desc')
   const signature = createHash('sha256')
-    .update(JSON.stringify([effectiveQueue, input.status, input.assignee, input.priority, input.q, effectiveSort]))
+    .update(JSON.stringify([effectiveQueue, input.status, effectiveChannel, input.assignee, input.priority, input.q, effectiveSort]))
     .digest('hex')
 
   const values: unknown[] = [orgId]
@@ -86,6 +88,7 @@ export async function listConversations(
     }
 
     if (input.status !== 'all') conditions.push(`c.status=${bind(input.status)}`)
+    if (effectiveChannel !== 'all') conditions.push(`coalesce(c.channel,'widget')=${bind(effectiveChannel)}`)
     if (input.priority !== 'all') conditions.push(`c.priority=${bind(input.priority === 'high' ? 1 : 0)}`)
     if (input.q) {
       const pattern = bind(`%${input.q.replace(/[\\%_]/g, '\\$&')}%`)
@@ -411,9 +414,21 @@ export async function readInbox(
         isAnonymous: boolean
         email: string | null
       }>(
-        'SELECT id,name,image,locale,coalesce(is_anonymous,false) AS "isAnonymous",CASE WHEN is_anonymous IS TRUE THEN NULL ELSE email END AS email FROM "user" WHERE id=$1',
+        'SELECT id,name,image,locale,coalesce(is_anonymous,false) AS "isAnonymous",email FROM "user" WHERE id=$1',
         [row.user_id],
       )
+      let resolvedCustomerEmail: string | null = null
+      if (customerRow && !customerRow.isAnonymous) {
+        if (isPlaceholderExternalEmail(customerRow.email)) {
+          const { rows: [extRow] } = await client.query<{ email: string | null }>(
+            'SELECT email FROM external_identity WHERE org_id=$1 AND user_id=$2 AND email IS NOT NULL ORDER BY synced_at DESC LIMIT 1',
+            [orgId, row.user_id],
+          )
+          resolvedCustomerEmail = extRow?.email && !isPlaceholderExternalEmail(extRow.email) ? extRow.email : null
+        } else {
+          resolvedCustomerEmail = customerRow.email
+        }
+      }
       const contactEmail = customerRow?.isAnonymous && typeof row.metadata?.contact?.email === 'string' && row.metadata.contact.email.trim()
         ? row.metadata.contact.email.trim()
         : null
@@ -423,7 +438,7 @@ export async function readInbox(
             name: customerRow.name,
             image: customerRow.image,
             isAnonymous: customerRow.isAnonymous,
-            email: customerRow.email,
+            email: resolvedCustomerEmail,
             contactEmail,
           }
         : customerRow

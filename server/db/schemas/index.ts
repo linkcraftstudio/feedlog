@@ -6,6 +6,15 @@ import { user, session, account, organization, member, invitation } from './auth
 
 export { conversationItem, agentRun, inboxMention } from './agent'
 export { aiTrainingWebsite, aiTrainingWebPage, aiTrainingWebsiteRun } from './ai-training-website'
+export {
+  integrationConnection,
+  integrationChannelBinding,
+  externalIdentity,
+  postExternalLink,
+  normalizeSlackSettings,
+  type SlackConnectionSettings,
+  type SlackNotifyEvents,
+} from './integration'
 
 // Auth + organization table definitions and relations.
 export {

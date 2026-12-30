@@ -9,6 +9,7 @@ import { resolveEmailProvider, sendEmail } from '../../utils/email'
 import { getEmailCopy } from '../../utils/email-i18n'
 import { renderInboxHandoffEmail, type HandoffEmailContext } from '../../utils/email-templates'
 import { buildPostLink } from '../../utils/post-link-builder'
+import { isPlaceholderExternalEmail } from '../integrations/slack-identity'
 
 interface HandoffNoticeMeta {
   reason?: string
@@ -64,7 +65,7 @@ export async function deliverHandoffEmail(runtime: InboxRuntime, task: HandoffEm
   if (owned.attempts > 3) { await finish('done', 'failed'); return }
   try {
     if (resolveEmailProvider().name === 'console') throw new Error('Email provider unavailable')
-    const { rows: [conversation] } = await runtime.pool.query(`SELECT c.id,c.org_id,o.name,o.slug,o.metadata AS org_metadata,u.name AS customer_name,u.email AS customer_email,u.is_anonymous,nullif(btrim(c.metadata->'contact'->>'email'),'') AS contact_email,i.seq AS handoff_seq,i.content AS handoff_content
+    const { rows: [conversation] } = await runtime.pool.query(`SELECT c.id,c.org_id,c.user_id,o.name,o.slug,o.metadata AS org_metadata,u.name AS customer_name,u.email AS customer_email,u.is_anonymous,nullif(btrim(c.metadata->'contact'->>'email'),'') AS contact_email,i.seq AS handoff_seq,i.content AS handoff_content
       FROM agent_run r JOIN conversation c ON c.id=r.conversation_id JOIN organization o ON o.id=c.org_id
       JOIN "user" u ON u.id=c.user_id
       JOIN conversation_item i ON i.id='handoff:' || r.id::text AND i.conversation_id=c.id
@@ -95,9 +96,21 @@ export async function deliverHandoffEmail(runtime: InboxRuntime, task: HandoffEm
       const last = [...reversed].reverse().find(message => message.author_type === 'customer')
       const baseSummary = noticeMeta.unavailable ? '' : await summarizeHandoffQuestion(reversed, orgDefaultLocale)
       if (!noticeMeta.unavailable && baseSummary) summariesByLocale[orgDefaultLocale] = baseSummary
+      let customerEmail: string | undefined
+      if (conversation.is_anonymous) {
+        customerEmail = conversation.contact_email || undefined
+      } else if (isPlaceholderExternalEmail(conversation.customer_email)) {
+        const { rows: [extRow] } = await runtime.pool.query<{ email: string | null }>(
+          'SELECT email FROM external_identity WHERE org_id=$1 AND user_id=$2 AND email IS NOT NULL ORDER BY synced_at DESC LIMIT 1',
+          [conversation.org_id, conversation.user_id],
+        )
+        customerEmail = extRow?.email && !isPlaceholderExternalEmail(extRow.email) ? extRow.email : undefined
+      } else {
+        customerEmail = conversation.customer_email || undefined
+      }
       context = {
         customerName: conversation.is_anonymous ? getEmailCopy(orgDefaultLocale).handoff.visitorName : (conversation.customer_name?.trim() || getEmailCopy(orgDefaultLocale).handoff.customerFallbackName).slice(0, 100),
-        customerEmail: conversation.is_anonymous ? (conversation.contact_email || undefined) : conversation.customer_email,
+        customerEmail,
         reason: localizedHandoffReason(noticeMeta, orgDefaultLocale),
         summary: baseSummary,
         lastMessage: (last?.content.parts.filter(part => part.type === 'text').map(part => part.text).join('\n') || '').slice(0, 1200),

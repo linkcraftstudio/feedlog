@@ -16,6 +16,9 @@ export interface InboxMember extends InboxAssignee {
 
 export interface InboxConversation {
   id: string
+  channel?: 'widget' | 'slack' | string
+  slackChannelName?: string | null
+  slackWorkspaceName?: string | null
   title: string | null
   previewText: string | null
   status: InboxStatus
@@ -77,6 +80,7 @@ export interface InboxCommandResult {
   item: { id: string; seq: number; createdAt: string }
   conversation: InboxConversation
   email?: EmailResult | null
+  slackDelivery?: { status: 'sent' | 'failed'; error?: string } | null
 }
 
 export interface InboxNoteResult {

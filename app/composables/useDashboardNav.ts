@@ -26,6 +26,7 @@ export function useDashboardNav(): DashboardNav {
       { label: t('nav.roadmap'),   to: '/dashboard/roadmap',   icon: 'lucide:map' },
       { label: t('nav.changelog'), to: '/dashboard/changelog', icon: 'lucide:newspaper' },
       { label: t('nav.helpCenter'), to: '/dashboard/help', icon: 'lucide:book-open' },
+      { label: t('integrations.nav'), to: '/dashboard/integrations', icon: 'lucide:blocks' },
     ]),
     aiNav: computed(() => [
       { label: t('dashboard.agent.training'), to: '/dashboard/ai-agent', icon: 'lucide:database' },

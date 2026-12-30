@@ -134,6 +134,7 @@ export const pageInput = z
 export const listInput = z.object({
   queue: z.enum(['mine', 'unassigned', 'all']).optional(),
   status: z.union([inboxStatus, z.literal('all')]).default('open'),
+  channel: z.enum(['all', 'widget', 'slack']).default('all'),
   assignee: z.string().min(1).max(100).default('anyone'),
   priority: z.enum(['all', 'normal', 'high']).default('all'),
   q: z.string().trim().max(200).default(''),

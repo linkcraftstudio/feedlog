@@ -1,9 +1,11 @@
+import { getRequestURL } from 'h3'
 import { assertConversationImage } from '../../../../../lib/inbox/attachments'
 import { inboxRoute, parseInbox } from '../../../../../lib/inbox/http'
 import { replyInput } from '../../../../../../shared/inbox/schemas'
 import { normalizeLanguageCode, normalizeLocale } from '../../../../../../shared/constants/locales'
 import { staffCommand } from '../../../../../lib/inbox/service'
 import { deliverReplyNow } from '../../../../../lib/inbox/email'
+import { deliverSlackInboxReply } from '../../../../../lib/integrations/slack-outbound'
 import { computeTranslationHash } from '../../../../../lib/translation'
 import { extractConversationItemFields } from '../../../../../lib/inbox/translation'
 import type { Content } from '../../../../../../shared/agent/content'
@@ -74,6 +76,20 @@ export default inboxRoute(async ({ event, runtime, orgId, userId, canModerate, i
   }
 
   setResponseStatus(event, result.replayed ? 200 : 201)
+  if ((result.conversation.channel ?? 'widget') === 'slack') {
+    if (result.replayed) {
+      return { ...result, email: null, slackDelivery: { status: 'sent' as const } }
+    }
+    const slackDelivery = await deliverSlackInboxReply(runtime.pool, useDB(), {
+      orgId,
+      conversationId: id,
+      itemId: result.item.id,
+      staffUserId: userId,
+      content: input.content,
+      requestOrigin: getRequestURL(event).origin,
+    })
+    return { ...result, email: null, slackDelivery }
+  }
   if (input.notifyByEmail) {
     return { ...result, email: await deliverReplyNow(runtime, orgId, id, result.item.id) }
   }

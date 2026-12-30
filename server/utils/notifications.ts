@@ -73,6 +73,7 @@ export async function resolvePostThreadRecipients(orgId: string, postId: string,
         )
       )
       AND u.email IS NOT NULL
+      AND u.email NOT LIKE '%@external.feedlog.invalid'
       -- A guest's address is a reserved-domain placeholder; mailing it would only
       -- generate bounces. They still get the widget's unread dot, and once they
       -- claim the content onto a real account the mail starts flowing.

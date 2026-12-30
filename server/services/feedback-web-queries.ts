@@ -1,4 +1,5 @@
 import { timestampCursorKey } from './query-pagination'
+import { isPlaceholderExternalEmail, resolveExternalDisplayEmail } from '../lib/integrations/slack-identity'
 import { feedbackSummaryFields } from './feedback-queries'
 import { assertCanViewFeedback, canViewFeedback, normalizeFeedbackVisibility } from '../utils/feedback-visibility'
 import type { FeedbackVisibility } from '../../shared/utils/feedback-visibility'
@@ -276,7 +277,12 @@ export async function getFeedbackDetail(context: ContentReader, slug: string, vi
   // is withheld from staff as well — showing it only invites someone to try.
   const canReadInbox = role === 'owner' || role === 'manager'
   const isStaff = !!role
-  const showAuthorEmail = isStaff && !row.authorIsAnonymous
+  let resolvedAuthorEmail: string | null = null
+  if (isStaff && !row.authorIsAnonymous) {
+    resolvedAuthorEmail = isPlaceholderExternalEmail(row.authorEmail)
+      ? await resolveExternalDisplayEmail(db, orgId, row.authorId)
+      : row.authorEmail
+  }
 
   // Fetch the display title only after the same permission check as the source ID.
   let sourceConversationTitle: string | null = null
@@ -323,7 +329,7 @@ export async function getFeedbackDetail(context: ContentReader, slug: string, vi
       name: row.authorName,
       image: row.authorImage,
       isAnonymous: !!row.authorIsAnonymous,
-      ...(showAuthorEmail ? { email: row.authorEmail } : {}),
+      ...(resolvedAuthorEmail ? { email: resolvedAuthorEmail } : {}),
     },
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -353,7 +359,7 @@ export async function listManagementFeedback(context: ContentReader, input: { fi
     if (!parsed.success) throw createError({ statusCode: 422, message: 'Invalid source conversation' })
     const [source] = await db.select({ id: conversation.id }).from(conversation).where(and(eq(conversation.id, parsed.data), eq(conversation.orgId, orgId))).limit(1)
     if (!source) throw createError({ statusCode: 404, message: 'Conversation not found' })
-    filters.push(eq(post.sourceConversationId, parsed.data))
+    filters.push(sql`(${post.sourceConversationId} = ${parsed.data}::uuid OR EXISTS (SELECT 1 FROM post_external_link pel WHERE pel.org_id = ${post.orgId} AND pel.post_id = ${post.id} AND pel.conversation_id = ${parsed.data}::uuid))`)
   }
   const whereClause = and(...filters)
 

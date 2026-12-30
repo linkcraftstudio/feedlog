@@ -1,5 +1,6 @@
 import { cursorPage, literalSubstring, type CursorPageInput } from './query-pagination'
 import { and, eq, ilike, or, sql } from 'drizzle-orm'
+import { getRequestURL } from 'h3'
 import type { z } from 'zod'
 import { changelog, changelogLocale, changelogReaction, organization } from '../db/schemas'
 import {
@@ -8,6 +9,7 @@ import {
 } from '../../shared/schemas/changelog'
 import { DEFAULT_LOCALE, normalizeLocale, type LocaleCode } from '../../shared/constants/locales'
 import { resolveMultilingual } from '../../shared/utils/multilingual'
+import { notifySlackChangelogPublished } from '../lib/integrations/slack-notifications'
 import { contentError, requireModerator, type ContentReader, type ContentContext } from './content-context'
 
 async function resolveOrgMultilingualConfig(context: ContentReader) {
@@ -267,6 +269,16 @@ export async function publishChangelog(context: ContentContext, id: string) {
       publishedAt,
     })
   }
+  const isUpdate = existing.status !== 'draft'
+  const requestOrigin = context.event ? getRequestURL(context.event).origin : undefined
+  context.afterCommit.push(() =>
+    notifySlackChangelogPublished({
+      orgId: context.orgId,
+      changelogId: id,
+      isUpdate,
+      requestOrigin,
+    }).catch(err => console.error('[slack] changelog notify failed', err)),
+  )
   return record!
 }
 

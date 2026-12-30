@@ -1,5 +1,6 @@
 import { lockFeedback } from './feedback-lock'
 import { and, eq, inArray, sql } from 'drizzle-orm'
+import { getRequestURL } from 'h3'
 import type { z } from 'zod'
 import { board, comment, commentLike, conversation, message, post, postSearch, postSubscription, postUnread, vote } from '../db/schemas'
 import { createPostSchema, updatePostSchema } from '../../shared/schemas/post'
@@ -7,6 +8,7 @@ import type { FeedbackVisibility } from '../../shared/utils/feedback-visibility'
 import { mergeBlockReason } from '../../shared/utils/feedback-visibility'
 import { assertCanViewFeedback, cleanupNonAuthorSubscriptions, normalizeFeedbackVisibility } from '../utils/feedback-visibility'
 import { createPostRecord } from '../utils/post-create'
+import { notifySlackFeedbackStatusChanged } from '../lib/integrations/slack-notifications'
 import { contentError, isModerator, requireModerator, type ContentReader, type ContentContext } from './content-context'
 
 export async function feedbackRecord(context: ContentReader, id: string) {
@@ -69,6 +71,18 @@ export async function updateFeedback(context: ContentContext, id: string, body: 
     const searchText = stripMarkdown(title + '\n' + content)
     await context.db.insert(postSearch).values({ postId: id, orgId: context.orgId, searchText }).onConflictDoUpdate({ target: postSearch.postId, set: { searchText } })
     context.afterCommit.push(() => generatePostEmbedding(id, context.orgId, title, content, contentHash!))
+  }
+  if (input.status !== undefined && input.status !== existing.status) {
+    const requestOrigin = context.event ? getRequestURL(context.event).origin : undefined
+    context.afterCommit.push(() =>
+      notifySlackFeedbackStatusChanged({
+        orgId: context.orgId,
+        postId: id,
+        previousStatus: existing.status,
+        newStatus: record!.status,
+        requestOrigin,
+      }).catch(err => console.error('[slack] feedback status notify failed', err)),
+    )
   }
   return record!
 }

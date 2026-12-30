@@ -25,6 +25,7 @@ export interface ConversationRow {
   id: string
   org_id: string
   user_id: string
+  channel?: string | null
   status: InboxStatus
   takeover_pending?: boolean
   priority: number
@@ -111,8 +112,12 @@ async function hydrateConversationRow(client: PoolClient, row: ConversationRow):
 }
 
 export function conversationResult(row: ConversationRow) {
+  const slackMeta = row.metadata?.slack
   return {
     id: row.id,
+    channel: row.channel ?? 'widget',
+    slackChannelName: slackMeta?.channelName ?? null,
+    slackWorkspaceName: slackMeta?.teamName ?? null,
     title: row.title,
     status: row.status,
     takeoverPending: row.takeover_pending ?? false,
@@ -195,7 +200,10 @@ export async function completeTakeoverLocked(client: PoolClient, row: Conversati
   await client.query(
     `UPDATE conversation
      SET status='open', state_due_at=NULL, assignee_user_id=$2,
-         waiting_since=clock_timestamp(), staff_activity_at=clock_timestamp()
+         waiting_since=clock_timestamp(), staff_activity_at=clock_timestamp(),
+         metadata=CASE WHEN channel='slack' AND metadata ? 'slack'
+           THEN jsonb_set(metadata, '{slack,humanHandled}', 'true'::jsonb, true)
+           ELSE metadata END
      WHERE id=$1`,
     [row.id, nextAssigneeId],
   )
@@ -270,7 +278,10 @@ export async function handoffLocked(
   await client.query(
     `UPDATE conversation
      SET status='open', priority=$2, state_due_at=NULL, assignee_user_id=NULL,
-         waiting_since=clock_timestamp(), staff_activity_at=clock_timestamp()
+         waiting_since=clock_timestamp(), staff_activity_at=clock_timestamp(),
+         metadata=CASE WHEN channel='slack' AND metadata ? 'slack'
+           THEN jsonb_set(metadata, '{slack,humanHandled}', 'true'::jsonb, true)
+           ELSE metadata END
      WHERE id=$1`,
     [row.id, ['knowledge_gap', 'support_rule'].includes(reason) ? 0 : 1],
   )
@@ -304,7 +315,7 @@ export async function handoffLocked(
     },
     { id },
   )
-  if (!isSystemHandoffReason(reason) && !row.metadata?.contact?.email?.trim()) {
+  if ((row.channel ?? 'widget') === 'widget' && !isSystemHandoffReason(reason) && !row.metadata?.contact?.email?.trim()) {
     const { rows: [customer] } = await client.query<{ is_anonymous: boolean | null }>(
       'SELECT is_anonymous FROM "user" WHERE id=$1',
       [row.user_id],
@@ -513,7 +524,9 @@ export async function staffCommand(
       status = 'pending'
       waitingSince = null
       due = new Date(new Date(item.created_at).getTime() + replyCloseDelayMs())
-      await scheduleReplyEmail(client, id, item.id, input.notifyByEmail)
+      if ((row.channel ?? 'widget') === 'widget') {
+        await scheduleReplyEmail(client, id, item.id, input.notifyByEmail)
+      }
     } else if (input.action === 'assign' || input.action === 'takeover_assignee') {
       if (status === 'ai_handling')
         agentError(409, 'state_conflict', 'Take over from the AI agent before assigning this conversation')
@@ -625,21 +638,32 @@ export async function staffCommand(
       if (input.action === 'takeover') {
         if (status !== 'ai_handling') agentError(409, 'state_conflict', 'Only AI conversations can be taken over')
         if (row.takeover_pending) agentError(409, 'no_change', 'A takeover is already waiting for this reply')
-        const {
-          rows: [run],
-        } = await client.query("SELECT id FROM agent_run WHERE conversation_id=$1 AND status='running'", [id])
-        status = run ? 'ai_handling' : 'open'
-        part.kind = run ? 'takeover_requested' : 'takeover'
-        if (run) {
-          part.runId = run.id
-          due = row.state_due_at
-          bumpStaffActivity = false
-        } else {
+        if ((row.channel ?? 'widget') === 'slack') {
+          await cancelRun(client, id)
+          status = 'open'
+          part.kind = 'takeover'
           due = null
           assigneeUserId = userId
           waitingSince = new Date()
           part.toAssigneeId = userId
           part.toAssigneeName = actor?.name ?? null
+        } else {
+          const {
+            rows: [run],
+          } = await client.query("SELECT id FROM agent_run WHERE conversation_id=$1 AND status='running'", [id])
+          status = run ? 'ai_handling' : 'open'
+          part.kind = run ? 'takeover_requested' : 'takeover'
+          if (run) {
+            part.runId = run.id
+            due = row.state_due_at
+            bumpStaffActivity = false
+          } else {
+            due = null
+            assigneeUserId = userId
+            waitingSince = new Date()
+            part.toAssigneeId = userId
+            part.toAssigneeName = actor?.name ?? null
+          }
         }
       } else if (input.action === 'snooze') {
         if (!['open', 'pending'].includes(status))
@@ -715,15 +739,19 @@ export async function staffCommand(
         })
     }
 
+    const markSlackHumanHandled = (row.channel ?? 'widget') === 'slack' && (input.action === 'takeover' || input.action === 'reply')
     const {
       rows: [updated],
     } = await client.query<ConversationRow>(
       `UPDATE conversation c
        SET status=$2, priority=$3, state_due_at=$4, assignee_user_id=$5, waiting_since=$6,
-           staff_activity_at=CASE WHEN $7 THEN clock_timestamp() ELSE staff_activity_at END
+           staff_activity_at=CASE WHEN $7 THEN clock_timestamp() ELSE staff_activity_at END,
+           metadata=CASE WHEN $8 AND c.metadata ? 'slack'
+             THEN jsonb_set(c.metadata, '{slack,humanHandled}', 'true'::jsonb, true)
+             ELSE c.metadata END
        WHERE id=$1
        RETURNING c.*, ${takeoverPendingSql} AS takeover_pending`,
-      [id, status, priority, due, assigneeUserId, waitingSince, bumpStaffActivity],
+      [id, status, priority, due, assigneeUserId, waitingSince, bumpStaffActivity, markSlackHumanHandled],
     )
     if (!['set_priority', 'assign', 'takeover_assignee'].includes(input.action))
       await syncConversationTask(client, id)
