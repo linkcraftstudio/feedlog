@@ -488,7 +488,7 @@ Agent process is needed.
 | --- | --- | --- |
 | `WEB_SOURCE_CLEANUP_MODEL` | `OPENAI_TEXT_MODEL` | JSON-capable model for bounded cleanup, summaries and keywords |
 | `WEB_SOURCE_MAX_SOURCES` | `20` | Maximum website configurations per organization |
-| `WEB_SOURCE_CONCURRENCY` | `8` | Maximum simultaneous website page pipelines across instances sharing one database; integer from 1 to 8 |
+| `WEB_SOURCE_CONCURRENCY` | `4` | Maximum simultaneous website page pipelines across instances sharing one database; integer from 1 to 8 |
 | `KNOWLEDGE_EMBEDDING_MODEL` | `text-embedding-3-large` | Model for Help Center and website content chunks |
 | `KNOWLEDGE_EMBEDDING_DIMENSIONS` | `768` | Expected vector length; changing it requires reindexing |
 | `WEB_SOURCE_FETCH_GATEWAY_URL` | unset | Workers: Node deployment's `/api/internal/web-sources/fetch` endpoint |

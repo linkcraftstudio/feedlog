@@ -42,8 +42,47 @@ export function webSourceRobotsAllows(policy: RobotsPolicy, value: string) {
   }).sort((a, b) => b.path.replace(/[*$]/g, '').length - a.path.replace(/[*$]/g, '').length || Number(b.allow) - Number(a.allow))
   return matching[0]?.allow ?? true
 }
+const ROBOTS_CACHE_TTL_MS = 60_000
+const ROBOTS_CACHE_MAX = 200
+const robotsCache = new Map<string, { policy: RobotsPolicy; expiresAt: number }>()
+const robotsInFlight = new Map<string, Promise<RobotsPolicy>>()
+
+export function clearWebSourceRobotsCache() {
+  robotsCache.clear()
+  robotsInFlight.clear()
+}
+
 export async function loadWebSourceRobots(url: string, fetcher = fetchWebSourceUrl) {
-  const result = await fetcher(new URL('/robots.txt', url).href)
+  const robotsUrl = new URL('/robots.txt', url).href
+  const useCache = fetcher === fetchWebSourceUrl
+  if (useCache) {
+    const origin = new URL(robotsUrl).origin
+    const now = Date.now()
+    const cached = robotsCache.get(origin)
+    if (cached && cached.expiresAt > now) return cached.policy
+    const pending = robotsInFlight.get(origin)
+    if (pending) return pending
+    const request = (async () => {
+      const result = await fetcher(robotsUrl)
+      if (result.status === 404 || result.status === 410) return { rules: [], sitemaps: [] } as RobotsPolicy
+      if ([401, 403].includes(result.status)) throw new CrawlError('robots_disallowed')
+      if (result.status >= 400) throw new CrawlError('robots_unavailable', true)
+      return parseWebSourceRobots(result.body)
+    })()
+    robotsInFlight.set(origin, request)
+    try {
+      const policy = await request
+      if (robotsCache.size >= ROBOTS_CACHE_MAX) {
+        const oldest = robotsCache.keys().next().value
+        if (oldest !== undefined) robotsCache.delete(oldest)
+      }
+      robotsCache.set(origin, { policy, expiresAt: Date.now() + ROBOTS_CACHE_TTL_MS })
+      return policy
+    } finally {
+      robotsInFlight.delete(origin)
+    }
+  }
+  const result = await fetcher(robotsUrl)
   if (result.status === 404 || result.status === 410) return { rules: [], sitemaps: [] } as RobotsPolicy
   if ([401, 403].includes(result.status)) throw new CrawlError('robots_disallowed')
   if (result.status >= 400) throw new CrawlError('robots_unavailable', true)

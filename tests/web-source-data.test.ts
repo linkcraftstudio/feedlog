@@ -191,3 +191,69 @@ test('identical prices assigned to different plans are not treated as DOM duplic
   assert.equal(called, true)
   assert.equal(selected.length, 1)
 })
+
+test('Schema.org @graph JSON-LD unwraps FAQPage facts and resolves closed Radix-style FAQ accordions', async () => {
+  const graph = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      { '@type': 'WebPage', name: 'Ad Spy Tool', description: 'Cross-channel competitor ad intelligence.' },
+      {
+        '@type': 'FAQPage',
+        mainEntity: [
+          { '@type': 'Question', name: 'What is an ad spy tool?', acceptedAnswer: { '@type': 'Answer', text: 'An ad spy tool helps marketers analyze competitor ad creatives and trends.' } },
+          { '@type': 'Question', name: 'Can I compare platforms?', acceptedAnswer: { '@type': 'Answer', text: 'Yes, you can compare ad performance across 70+ global ad networks.' } },
+        ],
+      },
+    ],
+  }
+  const pageHtml = `<html lang="en"><head><title>Ad Spy Tool</title><script type="application/ld+json">${JSON.stringify(graph)}</script></head><body><main>
+    <h1>Ad Spy Tool</h1><p>Explore competitor ad creatives across social channels and mobile networks.</p>
+    <div data-slot="accordion-item">
+      <button type="button" aria-expanded="false" aria-controls="radix-1" data-slot="accordion-trigger">What is an ad spy tool?</button>
+      <div id="radix-1" hidden data-state="closed"></div>
+    </div>
+    <div data-slot="accordion-item">
+      <button type="button" aria-expanded="false" aria-controls="radix-2" data-slot="accordion-trigger">Can I compare platforms?</button>
+      <div id="radix-2" hidden data-state="closed"></div>
+    </div>
+  </main></body></html>`
+  const page = await processWebSourcePage(html(pageHtml), { collectData: true })
+  assert.equal(page.fetchMode, 'http')
+  assert.ok(page.content.content.includes('### What is an ad spy tool?'))
+  assert.ok(page.content.content.includes('An ad spy tool helps marketers analyze competitor ad creatives and trends.'))
+  assert.ok(page.content.content.includes('compare ad performance across 70+ global ad networks'))
+  assert.ok((page.content.data?.candidates.length ?? 0) > 0, '@graph entries are preserved in structured data collection')
+
+  // If an accordion question is NOT covered by FAQPage JSON-LD, keep rejecting as page_requires_rendering.
+  const partialHtml = pageHtml.replace('Can I compare platforms?', 'What is the enterprise SLA?')
+  await assert.rejects(processWebSourcePage(html(partialHtml), { collectData: true }), /page_requires_rendering/)
+})
+
+test('data decoder supports devalue multi-statement shared-reference hydration safely and handles cycles', async () => {
+  const hydrated = decodeWebsiteData('window.__NUXT__=(function(a,b,arr,obj){arr[0]={name:a,price:b};obj.self=obj;return {plans:arr,loop:obj}}("Pro","$9",[],{}))') as Record<string, unknown>
+  const plans = hydrated.plans as Array<{ name: string; price: string }>
+  assert.equal(plans[0]?.name, 'Pro')
+  assert.equal(plans[0]?.price, '$9')
+  // Cyclic object must not crash collectWebsiteData.
+  const candidates = collectWebsiteData([hydrated], url, 'en')
+  assert.ok(candidates.some(c => c.properties.name === 'Pro' && c.properties.price === '$9'))
+
+  // Unsafe multi-statement IIFEs must still be rejected without mutating prototypes.
+  for (const unsafe of [
+    'window.__NUXT__=(function(arr){arr.__proto__.polluted=true;return arr}([]))',
+    'window.__NUXT__=(function(a){window.x=a;return {}}(1))',
+    'window.__NUXT__=(function(a){var x=a;return {x:x}}(1))',
+    'window.__NUXT__=(function(a){a.constructor.polluted=true;return a}({}))',
+  ]) assert.throws(() => decodeWebsiteData(unsafe), /page_data_unsupported/, unsafe)
+  assert.equal(({} as Record<string, unknown>).polluted, undefined)
+
+  // Unsupported external Nuxt asset falls back to complete SSR HTML, but never rescues an empty JS shell.
+  const unsupportedFetcher = async (target: string): Promise<CrawlResponse> => ({ url: target, status: 200, headers: {}, body: 'window.__NUXT__=(function(){while(true){} return {}}())' })
+  const ssrPage = await processWebSourcePage(html(`${body}<link rel="preload" href="/_nuxt/static/build/state.js" as="script">`), { collectData: true, fetcher: unsupportedFetcher })
+  assert.ok(ssrPage.content.content.includes('update your password'))
+  assert.equal(ssrPage.dataBacked, false)
+  await assert.rejects(
+    processWebSourcePage(html('<html><body><div id="__next"></div><script src="/app.js"></script><link rel="preload" href="/_nuxt/static/build/state.js" as="script"></body></html>'), { collectData: true, fetcher: unsupportedFetcher }),
+    /page_requires_rendering/,
+  )
+})
