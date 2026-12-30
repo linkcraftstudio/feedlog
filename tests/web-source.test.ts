@@ -26,15 +26,15 @@ import { runNextWebSourceTask } from '../server/lib/web-source/worker'
 import { createWebSourceTestDatabase } from './fixtures/web-source-database'
 import { searchWebPages } from '../server/lib/web-source/search'
 
-test('website concurrency defaults to eight and retains the explicit lower cap', () => {
+test('website concurrency defaults to four and retains the explicit cap of eight', () => {
   const previous = process.env.WEB_SOURCE_CONCURRENCY
   try {
     delete process.env.WEB_SOURCE_CONCURRENCY
-    assert.equal(webSourceConcurrency(), 8)
-    process.env.WEB_SOURCE_CONCURRENCY = '4'
     assert.equal(webSourceConcurrency(), 4)
-    process.env.WEB_SOURCE_CONCURRENCY = '9'
+    process.env.WEB_SOURCE_CONCURRENCY = '8'
     assert.equal(webSourceConcurrency(), 8)
+    process.env.WEB_SOURCE_CONCURRENCY = '9'
+    assert.equal(webSourceConcurrency(), 4)
   } finally {
     if (previous === undefined) delete process.env.WEB_SOURCE_CONCURRENCY
     else process.env.WEB_SOURCE_CONCURRENCY = previous
@@ -845,4 +845,55 @@ test('rule extraction keeps documentation beside a short interactive main landma
   assert.ok(parsed.content.includes('npm install example'))
   assert.equal(parsed.content.includes('Do not keep navigation'), false)
   assert.equal(parsed.language, 'en-US')
+})
+
+test('pages with large inline framework scripts parse quickly without script leakage', async () => {
+  const payload = 'self.__next_f.push([1,"' + 'x'.repeat(20000) + '"]);'
+  const scripts = Array.from({ length: 30 }, () => `<script>${payload}</script>`).join('')
+  const html = `<html lang="en"><body><main><h1>Pricing</h1><p>Starter plan costs $19 per month with 1,000 indexed pages included.</p></main><div>${scripts}</div></body></html>`
+  const start = performance.now()
+  const parsed = await processWebSourcePage({ url: 'https://example.com/pricing', status: 200, headers: { 'content-type': 'text/html' }, body: html }, { collectData: true })
+  const elapsedMs = performance.now() - start
+  assert.ok(parsed.content.content.includes('Starter plan costs $19 per month'))
+  assert.equal(parsed.content.content.includes('__next_f'), false)
+  assert.ok(elapsedMs < 200, `Expected fast single-pass parsing (<200ms), got ${elapsedMs.toFixed(1)}ms`)
+})
+
+test('adjacent inline pills stay separated and block card links remain valid markdown', () => {
+  const html = `<main><h1>Platform</h1>
+    <div><span>ads spy tool</span><span>creative spy</span><span>广告分析</span><span>广告素材</span></div>
+    <p>Price: <span>$</span><span>9</span> per seat, ratio <span>0</span>/<span>1000</span>, see <a href="/guide">Read the guide</a>.</p>
+    <div>
+      <a href="/facebook"><h3>Facebook Ads</h3><p>Track competitor creatives across Meta placements.</p></a><a href="/tiktok"><h3>TikTok Ads</h3><p>Discover short-form video hooks and trends.</p></a>
+    </div></main>`
+  const parsed = extractWebSourceContent(html, 'https://example.com')
+  assert.ok(parsed.content.includes('ads spy tool creative spy 广告分析 广告素材'))
+  assert.ok(parsed.content.includes('$9'))
+  assert.ok(parsed.content.includes('0/1000'))
+  assert.ok(parsed.content.includes('[Read the guide](https://example.com/guide)'))
+  assert.ok(parsed.content.includes('### Facebook Ads\n\nTrack competitor creatives across Meta placements.\n\nhttps://example.com/facebook\n\n### TikTok Ads'))
+  assert.equal(parsed.content.includes(')[###'), false)
+})
+
+test('React streaming SSR Suspense boundaries resolve without executing JavaScript', async () => {
+  const streamed = `<html lang="en"><body>
+    <!--$?--><template id="B:0"></template><div aria-busy="true"><main aria-hidden="true">Loading skeleton...</main></div><!--/$-->
+    <div hidden id="S:0"><main><h1>Downloads and Revenue Charts</h1><p>Compare top mobile apps by monthly downloads and store revenue worldwide.</p>
+      <!--$?--><template id="B:1"></template><div class="skeleton">Loading chart</div><!--/$-->
+    </main></div>
+    <div hidden id="S:1"><section><h2>Revenue Leaders</h2><p>Monthly rankings update on the first business day of every month.</p></section></div>
+    <div hidden id="S:99"><p>UNREFERENCED_HIDDEN_SECRET</p></div>
+    <script>$RC("B:0","S:0");$RC("B:1","S:1")</script>
+  </body></html>`
+  const page = await processWebSourcePage({ url: 'https://example.com/charts', status: 200, headers: { 'content-type': 'text/html' }, body: streamed }, { collectData: true })
+  assert.equal(page.fetchMode, 'http')
+  assert.ok(page.content.content.includes('# Downloads and Revenue Charts'))
+  assert.ok(page.content.content.includes('monthly downloads and store revenue'))
+  assert.ok(page.content.content.includes('## Revenue Leaders'))
+  assert.equal(page.content.content.includes('Loading skeleton'), false)
+  assert.equal(page.content.content.includes('UNREFERENCED_HIDDEN_SECRET'), false)
+
+  // Without $RC, an unresolved streaming skeleton still requires rendering.
+  const unresolved = streamed.replace('<script>$RC("B:0","S:0");$RC("B:1","S:1")</script>', '')
+  assert.equal(inspectWebSourcePage(unresolved, 'https://example.com/charts').needsBrowser, true)
 })

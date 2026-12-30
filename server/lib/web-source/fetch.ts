@@ -62,7 +62,7 @@ async function nodeFetch(url: URL, headers: Record<string, string>, signal?: Abo
   if (!addresses.length || !addresses.every(isPublicIPv4)) throw new CrawlError('private_address')
   const { request } = await import(url.protocol === 'https:' ? 'node:https' : 'node:http')
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => req.destroy(new CrawlError('fetch_timeout', true)), 10000)
+    const timer = setTimeout(() => req.destroy(new CrawlError('fetch_timeout', true)), 20000)
     const req = request(url, {
       method: 'GET', agent: false, family: 4, signal,
       headers: { 'User-Agent': CRAWL_USER_AGENT, Accept: 'text/html,application/xhtml+xml,application/xml,text/xml,text/plain;q=0.9', ...headers },

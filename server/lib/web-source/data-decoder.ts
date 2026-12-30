@@ -51,15 +51,56 @@ export function decodeWebsiteData(source: string): Value {
         }
         case 'CallExpression': {
           const fn = node.callee
-          if (fn.type !== 'FunctionExpression' || fn.async || fn.generator || fn.body.body.length !== 1
-            || fn.body.body[0]?.type !== 'ReturnStatement' || !fn.body.body[0].argument) throw Error('call')
+          const body = fn.type === 'FunctionExpression' ? fn.body.body : []
+          const last = body[body.length - 1]
+          if (fn.type !== 'FunctionExpression' || fn.async || fn.generator || !body.length
+            || last?.type !== 'ReturnStatement' || !last.argument) throw Error('call')
           const scope = new Map(env)
+          const ownParams = new Set<string>()
           const args = node.arguments.map(arg => decode(arg, env, depth + 1))
           for (const [index, parameter] of fn.params.entries()) {
             if (parameter.type !== 'Identifier') throw Error('parameter')
             scope.set(parameter.name, args[index])
+            ownParams.add(parameter.name)
           }
-          return decode(fn.body.body[0].argument, scope, depth + 1)
+          const unsafeKeys = new Set(['__proto__', 'prototype', 'constructor'])
+          for (let i = 0; i < body.length - 1; i++) {
+            if (++operations > 100000) throw Error('limit')
+            const stmt = body[i]
+            if (stmt?.type !== 'ExpressionStatement' || stmt.expression.type !== 'AssignmentExpression'
+              || stmt.expression.operator !== '=' || stmt.expression.left.type !== 'MemberExpression') throw Error('statement')
+            const steps: (string | number)[] = []
+            let cursor: Expression = stmt.expression.left
+            while (cursor.type === 'MemberExpression') {
+              if (!cursor.computed) {
+                if (cursor.property.type !== 'Identifier' || unsafeKeys.has(cursor.property.name)) throw Error('member')
+                steps.push(cursor.property.name)
+              } else if (cursor.property.type === 'Literal') {
+                const v = cursor.property.value
+                if (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < 100000) steps.push(v)
+                else if (typeof v === 'string' && v && !unsafeKeys.has(v)) steps.push(v)
+                else throw Error('member')
+              } else throw Error('member')
+              cursor = cursor.object as Expression
+            }
+            if (cursor.type !== 'Identifier' || !ownParams.has(cursor.name)) throw Error('target')
+            let target: Value = scope.get(cursor.name)
+            for (let s = steps.length - 1; s >= 1; s--) {
+              if (!target || typeof target !== 'object') throw Error('target')
+              const step = steps[s]!
+              target = Array.isArray(target) ? (typeof step === 'number' ? target[step] : undefined) : target[String(step)]
+            }
+            if (!target || typeof target !== 'object') throw Error('target')
+            const leaf = steps[0]!
+            const rhs = decode(stmt.expression.right, scope, depth + 1)
+            if (Array.isArray(target)) {
+              if (typeof leaf !== 'number') throw Error('member')
+              target[leaf] = rhs
+            } else {
+              target[String(leaf)] = rhs
+            }
+          }
+          return decode(last.argument, scope, depth + 1)
         }
         default: throw Error('unsupported')
       }
