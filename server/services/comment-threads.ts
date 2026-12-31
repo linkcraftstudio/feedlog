@@ -1,5 +1,6 @@
 import { timestampCursorKey } from './query-pagination'
 import { feedbackRecord } from './feedback'
+import { assertCanViewFeedback } from '../utils/feedback-visibility'
 import { eq, and, desc, asc, sql, isNull, isNotNull, inArray } from 'drizzle-orm'
 import { comment, commentLike, user, post, member } from '../db/schemas'
 import { computeTranslationHash, readCachedTranslations, translateWithCache } from '../lib/translation'
@@ -47,11 +48,13 @@ export async function listCommentThreads(
     translate?: CommentReadTranslateControl
   },
   viewerId?: string,
+  viewerRole?: string | null,
 ) {
   const { db, orgId } = context
   const { parentId, cursor, limit, sort, withChildren, childrenLimit, locale, ids, translate } = input
   const targetLocale = normalizeLocale(locale)
-  await feedbackRecord(context, postId)
+  const feedback = await feedbackRecord(context, postId)
+  assertCanViewFeedback(feedback, { userId: viewerId, role: viewerRole })
 
   const adminIds = await resolveAdminAuthorIds(context)
 

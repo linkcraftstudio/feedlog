@@ -1,17 +1,18 @@
 import { and, eq, ilike, or, sql } from 'drizzle-orm'
 import { board, post, user } from '../db/schemas'
 import { postFilterConditions } from '../utils/postFilterConditions'
+import type { FeedbackVisibility } from '../../shared/utils/feedback-visibility'
 import { contentError, type ContentReader } from './content-context'
 import { cursorPage, literalSubstring, type CursorPageInput } from './query-pagination'
 
 export const feedbackSummaryFields = {
   id: post.id, orgId: post.orgId, boardId: post.boardId, authorId: post.authorId,
-  slug: post.slug, status: post.status, title: post.title, excerpt: post.excerpt,
+  slug: post.slug, status: post.status, visibility: post.visibility, title: post.title, excerpt: post.excerpt,
   voteCount: post.voteCount, commentCount: post.commentCount, mergedTo: post.mergedTo,
   createdAt: post.createdAt, updatedAt: post.updatedAt,
 }
 export interface FeedbackListInput extends CursorPageInput {
-  query?: string; boardId?: string | null; status?: string; includeMerged?: boolean
+  query?: string; boardId?: string | null; status?: string; visibility?: FeedbackVisibility; includeMerged?: boolean
   createdFrom?: string; createdTo?: string; updatedFrom?: string; updatedTo?: string
   sort?: 'created_desc' | 'created_asc' | 'updated_desc' | 'votes_desc'
 }
@@ -19,6 +20,7 @@ export async function listFeedback(context: ContentReader, input: FeedbackListIn
   const conditions = postFilterConditions({
     orgId: context.orgId, merged: input.includeMerged ? 'all' : 'canonical_only',
     status: input.status ? [input.status] : undefined,
+    visibility: input.visibility ? [input.visibility] : undefined,
     boardId: input.boardId === undefined ? undefined : [input.boardId ?? 'none'],
   })
   if (input.query) conditions.push(or(ilike(post.title, literalSubstring(input.query)), ilike(post.content, literalSubstring(input.query)))!)
@@ -27,7 +29,7 @@ export async function listFeedback(context: ContentReader, input: FeedbackListIn
     if (from) conditions.push(sql`${column} >= ${from}::timestamptz`)
     if (to) conditions.push(sql`${column} < ${to}::timestamptz`)
   }
-  const filter = { query: input.query, board_id: input.boardId, status: input.status, include_merged: input.includeMerged, created_from: input.createdFrom, created_to: input.createdTo, updated_from: input.updatedFrom, updated_to: input.updatedTo, sort: input.sort }
+  const filter = { query: input.query, board_id: input.boardId, status: input.status, visibility: input.visibility, include_merged: input.includeMerged, created_from: input.createdFrom, created_to: input.createdTo, updated_from: input.updatedFrom, updated_to: input.updatedTo, sort: input.sort }
   const sort = input.sort === 'votes_desc' ? 'vote_count' : input.sort === 'updated_desc' ? 'updated_at' : 'created_at'
   const column = input.sort === 'votes_desc' ? post.voteCount : input.sort === 'updated_desc' ? post.updatedAt : post.createdAt
   const page = await cursorPage(input, { kind: 'feedback', organizationId: context.orgId, filter, sort, ascending: input.sort === 'created_asc' }, column, post.id, input.sort === 'created_asc', input.sort === 'votes_desc')

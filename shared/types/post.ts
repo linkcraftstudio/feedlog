@@ -1,3 +1,5 @@
+import type { FeedbackVisibility } from '../utils/feedback-visibility'
+
 // Post status enum
 export const POST_STATUSES = ['open', 'planned', 'in_progress', 'done'] as const
 export type PostStatus = typeof POST_STATUSES[number]
@@ -87,6 +89,7 @@ export interface PostListItem {
   title: string
   excerpt: string | null
   status: string
+  visibility: FeedbackVisibility
   boardId: string | null
   voteCount: number
   commentCount: number
@@ -106,6 +109,7 @@ export interface PostDetail {
   title: string
   content: string
   status: string
+  visibility: FeedbackVisibility
   boardId: string | null
   voteCount: number
   commentCount: number

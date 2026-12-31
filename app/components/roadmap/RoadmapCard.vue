@@ -74,11 +74,20 @@ const isTranslating = computed(() =>
     class="group bg-card border border-border p-5 rounded-lg shadow-sm hover:shadow-warm transition-all cursor-pointer"
     @click="$emit('click')"
   >
-    <h4
-      class="text-base font-bold mb-2 leading-tight truncate"
-    >
-      {{ displayTitle }}
-    </h4>
+    <div class="flex items-center gap-2 mb-2 min-w-0">
+      <h4
+        class="text-base font-bold leading-tight truncate"
+      >
+        {{ displayTitle }}
+      </h4>
+      <span
+        v-if="post.visibility === 'private'"
+        class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold text-amber-700 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 shrink-0"
+      >
+        <Icon name="lucide:lock" size="10" />
+        {{ $t('privateFeedback.private') }}
+      </span>
+    </div>
     <p class="text-xs text-muted-foreground line-clamp-1 mb-4">{{ displayExcerpt }}</p>
     <p v-if="isTranslating" class="-mt-2 mb-3 flex items-center gap-1 text-[10px] text-muted-foreground" @click.stop>
       <Icon name="lucide:loader-2" size="10" class="animate-spin" />
@@ -125,8 +134,11 @@ const isTranslating = computed(() =>
       </span>
       <span v-else />
       <div class="flex items-center gap-3 text-muted-foreground">
-        <div class="flex items-center gap-1 text-[11px] font-bold">
-          <Icon name="lucide:chevron-up" size="14" /> {{ post.voteCount }}
+        <div
+          class="flex items-center gap-1 text-[11px] font-bold"
+          :title="post.visibility === 'private' ? $t('privateFeedback.votingDisabled') : undefined"
+        >
+          <Icon :name="post.visibility === 'private' ? 'lucide:lock' : 'lucide:chevron-up'" :size="post.visibility === 'private' ? 12 : 14" /> {{ post.voteCount }}
         </div>
         <div class="flex items-center gap-1 text-[11px] font-bold">
           <Icon name="lucide:message-square" size="14" /> {{ post.commentCount }}

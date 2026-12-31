@@ -60,6 +60,16 @@ const isUnverifiedContact = computed(() => !props.customer.email && !!props.cust
         <Icon name="lucide:globe" size="14" class="shrink-0" />
         <span class="truncate">{{ customerLocaleLabel }}</span>
       </div>
+      <div
+        v-if="conversation.channel === 'slack' && conversation.slackChannelName"
+        class="mt-2.5 flex min-w-0 items-center gap-2 text-xs text-muted-foreground"
+        data-testid="inbox-customer-slack-channel"
+      >
+        <SlackLogo class="size-3.5 shrink-0" />
+        <span class="truncate">
+          {{ conversation.slackWorkspaceName ? `${conversation.slackWorkspaceName} · ${conversation.slackChannelName}` : conversation.slackChannelName }}
+        </span>
+      </div>
     </section>
     <section class="space-y-3 py-5">
       <h3 class="text-xs font-semibold">{{ t('inbox.properties') }}</h3>

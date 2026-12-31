@@ -6,6 +6,15 @@ import { user, session, account, organization, member, invitation } from './auth
 
 export { conversationItem, agentRun, inboxMention } from './agent'
 export { aiTrainingWebsite, aiTrainingWebPage, aiTrainingWebsiteRun } from './ai-training-website'
+export {
+  integrationConnection,
+  integrationChannelBinding,
+  externalIdentity,
+  postExternalLink,
+  normalizeSlackSettings,
+  type SlackConnectionSettings,
+  type SlackNotifyEvents,
+} from './integration'
 
 // Auth + organization table definitions and relations.
 export {
@@ -73,6 +82,7 @@ export const board = pgTable('board', {
   orgId: text('org_id').notNull(),
   name: varchar({ length: 100 }).notNull(),
   description: text(),
+  defaultVisibility: varchar('default_visibility', { length: 20 }).notNull().default('public'),
   position: integer().notNull().default(0),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
@@ -88,6 +98,7 @@ export const post = pgTable('post', {
   authorId: text('author_id').notNull(),
   slug: varchar({ length: 300 }).notNull(),
   status: varchar({ length: 20 }).notNull().default('open'),
+  visibility: varchar({ length: 20 }).notNull().default('public'),
   title: varchar({ length: 200 }).notNull(),
   excerpt: varchar({ length: 200 }),
   content: text().notNull(),
@@ -102,6 +113,8 @@ export const post = pgTable('post', {
   index('idx_post_source_conversation').on(t.orgId, t.sourceConversationId).where(sql`${t.sourceConversationId} IS NOT NULL`),
   // Public: All Feedback + Recent
   index('idx_post_org_created').on(t.orgId, sql`${t.createdAt} DESC`, sql`${t.id} DESC`),
+  // Visibility-scoped Recent list (public portal & admin visibility filter)
+  index('idx_post_org_visibility_created').on(t.orgId, t.visibility, sql`${t.createdAt} DESC`, sql`${t.id} DESC`),
   // Public: All Feedback + Top
   index('idx_post_org_votes').on(t.orgId, sql`${t.voteCount} DESC`, sql`${t.id} DESC`),
   // Public: Specific Board + Recent

@@ -17,6 +17,12 @@ const { boardMap } = storeToRefs(boardStore)
 const feedbackTranslations = useFeedbackTranslations()
 
 const boardsOpen = ref(true)
+const visibilityOpen = ref(true)
+
+const visibilities = computed(() => [
+  { value: 'public', label: t('privateFeedback.public'), icon: 'lucide:globe' },
+  { value: 'private', label: t('privateFeedback.private'), icon: 'lucide:lock' },
+])
 
 const statuses = computed(() => STATUS_OPTIONS.map(s => ({
   value: s.value,
@@ -62,6 +68,25 @@ const lit = (field: EnumFilterField, value: string) => railValue(props.condition
       <p class="px-2 mb-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
         {{ $t('dashboard.feedback.quickFilters') }}
       </p>
+      <button
+        class="flex items-center gap-2 w-full px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground hover:text-foreground transition-colors"
+        @click="visibilityOpen = !visibilityOpen"
+      >
+        <Icon :name="visibilityOpen ? 'lucide:chevron-down' : 'lucide:chevron-right'" size="12" class="shrink-0" />
+        {{ $t('dashboard.filter.visibility') }}
+      </button>
+      <div v-if="visibilityOpen" class="ml-3 pl-2 mb-2 border-l border-border flex flex-col gap-0.5">
+        <button
+          v-for="v in visibilities"
+          :key="v.value"
+          class="flex items-center gap-2.5 w-full px-2 py-1.5 rounded-lg text-xs font-semibold text-left transition-colors"
+          :class="lit('visibility', v.value) ? 'bg-secondary text-primary font-bold' : 'text-foreground hover:bg-background'"
+          @click="emit('pick', 'visibility', v.value)"
+        >
+          <Icon :name="v.icon" size="13" class="shrink-0 opacity-60" />
+          <span class="truncate">{{ v.label }}</span>
+        </button>
+      </div>
       <button
         class="flex items-center gap-2 w-full px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground hover:text-foreground transition-colors"
         @click="boardsOpen = !boardsOpen"

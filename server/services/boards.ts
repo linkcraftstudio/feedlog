@@ -1,11 +1,13 @@
 import { cursorPage, type CursorPageInput } from './query-pagination'
-import { postFilterConditions } from '../utils/postFilterConditions'
+import { postFilterConditions, type PostViewerScope } from '../utils/postFilterConditions'
 import { and, asc, eq, sql } from 'drizzle-orm'
 import type { z } from 'zod'
 import { board, post } from '../db/schemas'
 import { createBoardSchema, updateBoardSchema } from '../../shared/schemas/board'
 import { normalizeLocale } from '../../shared/constants/locales'
 import { computeTranslationHash, readCachedTranslations, translateWithCache } from '../lib/translation'
+import { normalizeFeedbackVisibility } from '../utils/feedback-visibility'
+import type { FeedbackVisibility } from '../../shared/utils/feedback-visibility'
 import { contentError, requireModerator, type ContentReader, type ContentContext } from './content-context'
 import { lockFeedback } from './feedback-lock'
 
@@ -36,15 +38,25 @@ export async function deleteBoard(context: ContentContext, id: string) {
 
 export const boardFields = {
   id: board.id, orgId: board.orgId, name: board.name, description: board.description,
+  defaultVisibility: board.defaultVisibility,
   position: board.position, createdAt: board.createdAt, updatedAt: board.updatedAt,
 }
 // Both dashboard counts and paginated board summaries exclude merged children.
 const boardFeedbackCount = sql<number>`count(${post.id})::int`
-export async function listBoards(context: ContentReader, input?: CursorPageInput, statuses?: string[]) {
-  const scope = { kind: 'boards', organizationId: context.orgId, filter: statuses?.length ? { status: statuses } : {}, sort: 'position', ascending: true }
+export async function listBoards(
+  context: ContentReader,
+  input?: CursorPageInput,
+  statuses?: string[],
+  options?: { visibility?: FeedbackVisibility[]; viewerScope?: PostViewerScope },
+) {
+  const filter: Record<string, unknown> = {}
+  if (statuses?.length) filter.status = statuses
+  if (options?.visibility?.length) filter.visibility = options.visibility
+  if (options?.viewerScope) filter.viewerScope = options.viewerScope
+  const scope = { kind: 'boards', organizationId: context.orgId, filter, sort: 'position', ascending: true }
   const page = input ? await cursorPage(input, scope, board.position, board.id, true, true) : undefined
   const query = context.db.select({ ...boardFields, feedbackCount: boardFeedbackCount, cursorKey: board.position }).from(board)
-    .leftJoin(post, and(eq(post.boardId, board.id), ...postFilterConditions({ orgId: context.orgId, status: statuses })))
+    .leftJoin(post, and(eq(post.boardId, board.id), ...postFilterConditions({ orgId: context.orgId, status: statuses, visibility: options?.visibility, viewerScope: options?.viewerScope })))
     .where(and(eq(board.orgId, context.orgId), page?.after)).groupBy(board.id).orderBy(asc(board.position), asc(board.id))
   const rows = await (input ? query.limit(input.limit + 1) : query)
   return page ? page.finish(rows) : { items: rows.map(({ cursorKey: _key, ...row }) => row), nextCursor: null }
@@ -52,11 +64,11 @@ export async function listBoards(context: ContentReader, input?: CursorPageInput
 export async function boardOverview(
   context: ContentReader,
   statuses?: string[],
-  options?: { locale?: string; translate?: { allowTranslate: boolean; glossary: string[] } },
+  options?: { locale?: string; translate?: { allowTranslate: boolean; glossary: string[] }; visibility?: FeedbackVisibility[]; viewerScope?: PostViewerScope },
 ) {
   const [page, totals] = await Promise.all([
-    listBoards(context, undefined, statuses),
-    context.db.select({ count: sql<number>`count(*)::int` }).from(post).where(and(...postFilterConditions({ orgId: context.orgId, status: statuses }))),
+    listBoards(context, undefined, statuses, { visibility: options?.visibility, viewerScope: options?.viewerScope }),
+    context.db.select({ count: sql<number>`count(*)::int` }).from(post).where(and(...postFilterConditions({ orgId: context.orgId, status: statuses, visibility: options?.visibility, viewerScope: options?.viewerScope }))),
   ])
   const targetLocale = normalizeLocale(options?.locale)
   let translatedMap = new Map<string, { sourceLocale: string | null; payload: { title?: string; content?: string } }>()
@@ -82,12 +94,13 @@ export async function boardOverview(
       : await readCachedTranslations(context.db, 'board', page.items.map(b => b.id), targetLocale, hashes).catch(() => new Map())
   }
   return {
-    data: page.items.map(({ id, name, description, position, feedbackCount, createdAt }) => {
+    data: page.items.map(({ id, name, description, defaultVisibility, position, feedbackCount, createdAt }) => {
       const hit = translatedMap.get(id)
       return {
         id,
         name,
         description,
+        defaultVisibility: normalizeFeedbackVisibility(defaultVisibility),
         position,
         postCount: feedbackCount,
         createdAt,

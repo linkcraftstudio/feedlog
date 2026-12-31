@@ -27,6 +27,10 @@ export function hasSamplePrefix(text: string | null | undefined): boolean {
   return Boolean(text && /^\[Sample\]\s+/.test(text))
 }
 
+export function hasKnownSamplePrefix(text: string | null | undefined): boolean {
+  return Boolean(text && KNOWN_SAMPLE_PREFIX_REGEX.test(text.trimStart()))
+}
+
 export function localizedSamplePrefix(targetLocale: string | null | undefined): string {
   const norm = normalizeLocale(targetLocale)
   return norm ? SAMPLE_PREFIX_BY_LOCALE[norm] : SAMPLE_PREFIX

@@ -59,10 +59,21 @@ export async function resolvePostThreadRecipients(orgId: string, postId: string,
     SELECT DISTINCT ps.user_id, u.email, u.locale AS user_locale, pp.slug AS post_slug, pp.title AS post_title
     FROM post_subscription ps
     JOIN "user" u ON u.id = ps.user_id
-    CROSS JOIN (SELECT slug, title FROM post WHERE id = ${postId}::uuid) pp
+    CROSS JOIN (SELECT slug, title, visibility, author_id FROM post WHERE id = ${postId}::uuid) pp
     WHERE ps.post_id IN (SELECT id FROM family)
       AND ps.user_id <> ${actorId}
+      AND (
+        pp.visibility = 'public'
+        OR ps.user_id = pp.author_id
+        OR EXISTS (
+          SELECT 1 FROM member m
+          WHERE m.user_id = ps.user_id
+            AND m.organization_id = ${orgId}
+            AND m.suspended_at IS NULL
+        )
+      )
       AND u.email IS NOT NULL
+      AND u.email NOT LIKE '%@external.feedlog.invalid'
       -- A guest's address is a reserved-domain placeholder; mailing it would only
       -- generate bounces. They still get the widget's unread dot, and once they
       -- claim the content onto a real account the mail starts flowing.

@@ -190,6 +190,20 @@
       "when": 1796900000000,
       "tag": "0026_agent_settings_and_conversation_metadata",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1798018000000,
+      "tag": "0027_private_feedback",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1798092800000,
+      "tag": "0028_external_integrations",
+      "breakpoints": true
     }
   ]
 }

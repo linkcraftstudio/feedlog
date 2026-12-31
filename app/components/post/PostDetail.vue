@@ -11,6 +11,7 @@ export interface PostUpdatedEvent {
   content?: string
   excerpt?: string
   status?: string
+  visibility?: FeedbackVisibility
   boardId?: string | null
   commentCount?: number
   voteCount?: number
@@ -56,7 +57,8 @@ const canOpenCommentBox = computed(() => isPostAuthor.value || mayAct('allowComm
 
 // Permissions
 const postAuthorId = computed(() => post.value?.author?.id)
-const { canEdit: canEditPost, canDelete: canDeletePost, isOrgManager, showMenu: showPostMenu } = usePermission(postAuthorId, 'post')
+const { isTeamMember, canEdit: canEditPost, canDelete: canDeletePost, isOrgManager, showMenu: showPostMenu } = usePermission(postAuthorId, 'post')
+const isPrivate = computed(() => post.value?.visibility === 'private')
 
 
 const { authorName } = useAuthorDisplay()
@@ -251,6 +253,45 @@ async function handleBoardChange(boardId: string | null) {
   emit('updated', { id: post.value.id, slug: post.value.slug, boardId })
 }
 
+const hasMergeRelation = computed(() =>
+  isMerged.value
+  || (post.value?.mergedCount ?? 0) > 0
+  || comments.value.some(c => c.type === 'mergedPost'),
+)
+
+const switchingVisibility = ref(false)
+
+async function handleVisibilityChange(nextVisibility: FeedbackVisibility) {
+  if (!post.value || !isOrgManager.value || post.value.visibility === nextVisibility || switchingVisibility.value) return
+  if (hasMergeRelation.value) {
+    toast.warning(t('privateFeedback.unmergeBeforeVisibility'), { closeButton: false })
+    return
+  }
+  switchingVisibility.value = true
+  try {
+    const toPublic = nextVisibility === 'public'
+    const ok = await confirm({
+      title: toPublic ? t('privateFeedback.confirmMakePublicTitle') : t('privateFeedback.confirmMakePrivateTitle'),
+      description: toPublic ? t('privateFeedback.confirmMakePublicDesc') : t('privateFeedback.confirmMakePrivateDesc'),
+      cancelText: t('common.cancel'),
+      confirmText: toPublic ? t('privateFeedback.confirmMakePublicBtn') : t('privateFeedback.confirmMakePrivateBtn'),
+    })
+    if (!ok || !post.value) return
+    await store.updatePost(props.slug, { visibility: nextVisibility }, true)
+    emit('updated', { id: post.value.id, slug: post.value.slug, visibility: nextVisibility })
+  } catch (e: unknown) {
+    // 400 here means the feedback joined a merge in the meantime.
+    const status = (e as { statusCode?: number; status?: number })?.statusCode ?? (e as { status?: number })?.status
+    if (status === 400) {
+      toast.warning(t('privateFeedback.unmergeBeforeVisibility'), { closeButton: false })
+    } else {
+      toast.error(t('post.detail.errors.saveFailed'), { closeButton: false })
+    }
+  } finally {
+    switchingVisibility.value = false
+  }
+}
+
 // ---- Merge state ----
 const isMerged = computed(() => !!post.value?.mergedTo)
 const mergeDialogOpen = ref(false)
@@ -294,7 +335,7 @@ async function handleSimilarMerge(direction: 'bring' | 'push', targetPost: { id:
 // ---- Vote handler ----
 async function handleVote() {
   if (!post.value) return
-  if (isMerged.value) return // Block voting on merged posts
+  if (isMerged.value || isPrivate.value) return // Block voting on merged or private posts
   if (!await ensureIdentity('allowVote')) return
   const p = post.value
   const settled = p.hasVoted ? store.unvote(props.slug) : store.vote(props.slug)
@@ -463,20 +504,33 @@ async function handleShare() {
   <template v-if="post">
     <!-- Left column: post card + discussion -->
     <div class="flex-1 min-w-0 space-y-6">
+      <!-- Private feedback notice banner -->
+      <div
+        v-if="isPrivate"
+        class="flex items-center gap-2.5 rounded-lg border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-xs font-medium text-amber-800 dark:text-amber-300"
+      >
+        <Icon name="lucide:lock" size="15" class="shrink-0" />
+        <span>{{ isTeamMember ? $t('privateFeedback.bannerTeam') : $t('privateFeedback.bannerCustomer') }}</span>
+      </div>
+
       <!-- Post card -->
       <div class="bg-card border border-border rounded-lg p-6 lg:p-8 shadow-sm">
         <div class="flex flex-col md:flex-row gap-6">
           <div v-if="!isMerged" class="flex flex-row md:flex-col items-center gap-3 shrink-0">
             <button
-              class="upvote-btn w-14 h-[72px] rounded-md flex flex-col items-center justify-center gap-1 shadow-md border transition-transform hover:scale-105"
-              :class="post.hasVoted
-                ? 'bg-primary text-primary-foreground border-primary'
-                : 'bg-background text-foreground border-border hover:border-primary hover:text-primary'"
+              class="upvote-btn w-14 h-[72px] rounded-md flex flex-col items-center justify-center gap-1 shadow-md border transition-transform"
+              :class="isPrivate
+                ? 'bg-muted/60 text-muted-foreground border-border cursor-not-allowed opacity-70'
+                : post.hasVoted
+                  ? 'bg-primary text-primary-foreground border-primary hover:scale-105'
+                  : 'bg-background text-foreground border-border hover:border-primary hover:text-primary hover:scale-105'"
+              :disabled="isPrivate"
+              :title="isPrivate ? $t('privateFeedback.votingDisabled') : undefined"
               data-fdl-action="feedback_vote"
               data-fdl-source="detail"
               @click="handleVote"
             >
-              <Icon name="lucide:chevron-up" size="28" />
+              <Icon :name="isPrivate ? 'lucide:lock' : 'lucide:chevron-up'" :size="isPrivate ? 20 : 28" />
               <span class="font-heading font-bold text-lg">{{ post.voteCount }}</span>
             </button>
             <p class="text-[10px] font-bold uppercase tracking-wider text-muted-foreground text-center">{{ $t('post.detail.upvotes') }}</p>
@@ -573,7 +627,7 @@ async function handleShare() {
         <!-- Merge banner (inside discussion, per PRD) -->
         <MergeBanner v-if="isMerged && post.canonicalPost" :canonical-post="post.canonicalPost" />
         <ClientOnly v-if="!isMerged">
-          <CommentEditor v-if="canOpenCommentBox" ref="commentEditorRef" :loading="commentSubmitting" :can-notify="isOrgManager" @submit="handleCommentSubmit" />
+          <CommentEditor v-if="canOpenCommentBox" ref="commentEditorRef" :loading="commentSubmitting" :can-notify="isOrgManager && !isPrivate" @submit="handleCommentSubmit" />
           <CommentLoginPrompt v-else />
         </ClientOnly>
         <div v-if="commentLoading && comments.length === 0" class="space-y-4 pt-2">
@@ -652,6 +706,42 @@ async function handleShare() {
             @dismiss="notifyStatus = null"
           />
         </div>
+        <!-- Visibility -->
+        <div v-if="!isMerged && (isTeamMember || isPrivate)">
+          <h4 class="font-heading text-[11px] font-bold text-muted-foreground uppercase tracking-wider mb-2">{{ $t('privateFeedback.visibility') }}</h4>
+          <DropdownMenu v-if="isOrgManager">
+            <DropdownMenuTrigger as-child>
+              <button class="flex items-center gap-2.5 hover:bg-secondary/50 p-2 -ml-2 rounded-md transition-colors">
+                <Icon :name="isPrivate ? 'lucide:lock' : 'lucide:globe'" size="15" :class="isPrivate ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'" class="shrink-0" />
+                <span class="font-bold text-sm" :class="isPrivate ? 'text-amber-700 dark:text-amber-400' : ''">
+                  {{ isPrivate ? $t('privateFeedback.private') : $t('privateFeedback.public') }}
+                </span>
+                <Icon name="lucide:chevron-down" size="14" class="text-muted-foreground" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" class="min-w-[160px]">
+              <DropdownMenuItem class="text-xs font-medium gap-2" :class="!isPrivate ? 'font-bold' : ''" @click="handleVisibilityChange('public')">
+                <span class="w-4 shrink-0 flex items-center justify-center"><Icon v-if="!isPrivate" name="lucide:check" size="12" /></span>
+                <Icon name="lucide:globe" size="14" class="text-muted-foreground" />
+                {{ $t('privateFeedback.public') }}
+              </DropdownMenuItem>
+              <DropdownMenuItem class="text-xs font-medium gap-2" :class="isPrivate ? 'font-bold' : ''" @click="handleVisibilityChange('private')">
+                <span class="w-4 shrink-0 flex items-center justify-center"><Icon v-if="isPrivate" name="lucide:check" size="12" /></span>
+                <Icon name="lucide:lock" size="14" class="text-amber-600 dark:text-amber-400" />
+                {{ $t('privateFeedback.private') }}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <div v-else class="flex items-center gap-2.5">
+            <Icon :name="isPrivate ? 'lucide:lock' : 'lucide:globe'" size="15" :class="isPrivate ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'" class="shrink-0" />
+            <span class="font-bold text-sm" :class="isPrivate ? 'text-amber-700 dark:text-amber-400' : ''">
+              {{ isPrivate ? $t('privateFeedback.private') : $t('privateFeedback.public') }}
+            </span>
+          </div>
+          <p v-if="isPrivate && isTeamMember" class="mt-1.5 text-[11px] text-muted-foreground leading-snug">
+            {{ $t('privateFeedback.privateEmailHint') }}
+          </p>
+        </div>
         <div>
           <h4 class="font-heading text-[11px] font-bold text-muted-foreground uppercase tracking-wider mb-3">{{ $t('post.detail.author') }}</h4>
           <div class="flex items-center gap-3">
@@ -695,11 +785,11 @@ async function handleShare() {
           <Button variant="outline" class="text-primary" :disabled="isMerged" :class="isMerged ? 'opacity-50 cursor-not-allowed' : ''" @click="handleShare"><Icon name="lucide:share-2" size="18" /> {{ $t('post.detail.shareRequest') }}</Button>
         </div>
       </div>
-      <SimilarPostsPanel v-if="post.id && !isMerged" :post-id="post.id" :is-admin="isOrgManager" @merge="handleSimilarMerge" />
+      <SimilarPostsPanel v-if="post.id && !isMerged" :post-id="post.id" :source-visibility="post.visibility" :source-author-id="post.author?.id" :is-admin="isOrgManager" @merge="handleSimilarMerge" />
     </aside>
 
     <!-- Merge dialog -->
-    <MergeDialog v-if="post.id" v-model:open="mergeDialogOpen" :post-id="post.id" :post-title="post.title" :direction="mergeDirection" @merged="handleMerged" />
+    <MergeDialog v-if="post.id" v-model:open="mergeDialogOpen" :post-id="post.id" :post-title="post.title" :source-visibility="post.visibility" :source-author-id="post.author?.id" :direction="mergeDirection" @merged="handleMerged" />
 
   </template>
 </template>

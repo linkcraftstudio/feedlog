@@ -34,19 +34,33 @@ export const postUnread = pgTable('post_unread', {
   primaryKey({ columns: [t.postId, t.userId] }),
 ])
 
+export interface ConversationSlackMetadata {
+  connectionId: string
+  teamId: string
+  teamName: string
+  channelId: string
+  channelName: string
+  threadTs: string
+  isExtShared?: boolean
+  lastTopLevelUserId?: string
+  humanHandled?: boolean
+}
+
 export interface ConversationMetadata {
   contact?: {
     email: string
     updatedAt: string
   }
+  slack?: ConversationSlackMetadata
 }
 
-// One widget chat thread, visible only to the visitor who started it. Created
-// lazily with its first message, so a row here always has at least one.
+// One chat thread (widget or external channel such as Slack). Created lazily
+// with its first message, so a row here always has at least one.
 export const conversation = pgTable('conversation', {
   id: uuid().primaryKey().$defaultFn(() => uuidv7()),
   orgId: text('org_id').notNull(),
   userId: text('user_id').notNull(),
+  channel: text('channel').notNull().default('widget'),
   status: text().$type<'ai_handling' | 'open' | 'pending' | 'snoozed' | 'closed'>().notNull().default('ai_handling'),
   priority: smallint().notNull().default(0),
   stateDueAt: timestamp('state_due_at', { withTimezone: true }),
@@ -73,6 +87,7 @@ export const conversation = pgTable('conversation', {
   index('idx_inbox_unassigned_wait').on(t.orgId, t.status, sql`${t.waitingSince} ASC NULLS LAST`, sql`${t.id} ASC`).where(sql`${t.assigneeUserId} IS NULL`),
   index('idx_inbox_all_activity').on(t.orgId, sql`coalesce(${t.staffActivityAt}, ${t.lastMessageAt}) DESC`, sql`${t.id} DESC`),
   index('idx_conversation_due').on(t.stateDueAt, t.id).where(sql`${t.stateDueAt} IS NOT NULL`),
+  index('idx_conversation_org_channel_time').on(t.orgId, t.channel, sql`${t.lastMessageAt} DESC`, sql`${t.id} DESC`),
   check('conversation_status', sql`${t.status} IN ('ai_handling','open','pending','snoozed','closed')`),
   check('conversation_priority', sql`${t.priority} IN (0,1)`),
   check('conversation_state_due', sql`${t.status} = 'ai_handling' OR (${t.status} IN ('pending','snoozed') AND ${t.stateDueAt} IS NOT NULL) OR (${t.status} IN ('open','closed') AND ${t.stateDueAt} IS NULL)`),

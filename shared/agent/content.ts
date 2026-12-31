@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { systemEventPart, type HandoffNotice } from '../inbox/state'
+import { FEEDBACK_VISIBILITIES } from '../utils/feedback-visibility'
 import { CHAT_IMAGE_MAX_COUNT } from './images'
 
 export const mentionRef = z.object({ userId: z.string().min(1), name: z.string().min(1) }).strict()
@@ -14,6 +15,7 @@ export const contactCollectPart = z.object({ type: z.literal('contact_collect'),
 const feedbackFields = {
   feedback_id: z.uuid(), slug: z.string().min(1), title: z.string().min(1),
   board_id: z.uuid().nullable(), board_name: z.string(), status_id: z.string().nullable(),
+  visibility: z.enum(FEEDBACK_VISIBILITIES).optional(),
   vote_count: z.number().int().nonnegative(), has_voted: z.boolean(),
 }
 const commentFields = { ...feedbackFields, comment_id: z.uuid(), comment_text: z.string().min(1) }

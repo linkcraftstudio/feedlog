@@ -62,7 +62,14 @@ onUnmounted(() => listObserver?.disconnect())
             <WidgetEmbedStatusBadge :status="item.status" class="shrink-0" />
           </div>
           <div class="mt-0.5 text-xs text-muted-foreground flex items-center gap-0.5">
-            <Icon name="lucide:chevron-up" size="12" />{{ item.voteCount }}
+            <template v-if="item.visibility === 'private'">
+              <span class="inline-flex items-center gap-1 text-[10.5px] font-semibold text-amber-700 dark:text-amber-400">
+                <Icon name="lucide:lock" size="11" />{{ t('privateFeedback.private') }}
+              </span>
+            </template>
+            <template v-else>
+              <Icon name="lucide:chevron-up" size="12" />{{ item.voteCount }}
+            </template>
             <span class="mx-1">·</span>{{ postedAt(item.createdAt) }}
           </div>
           <div class="mt-1.5 flex justify-end">

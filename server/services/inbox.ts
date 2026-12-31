@@ -7,6 +7,7 @@ import { agentRuntime, withAgentRuntime } from '../lib/agent/runtime'
 import { deliverReplyNow } from '../lib/inbox/email'
 import { requestSchedule } from '../lib/inbox/platform'
 import { listConversations as queryConversations, listMentions as queryMentions } from '../lib/inbox/queries'
+import { isPlaceholderExternalEmail, resolveExternalDisplayEmail } from '../lib/integrations/slack-identity'
 import { addInternalNote, staffCommand, type StaffCommand } from '../lib/inbox/service'
 import type { InboxStatus } from '../../shared/inbox/state'
 import { contentError, isModerator, type ContentContext, type ContentReader } from './content-context'
@@ -172,17 +173,30 @@ export async function listMessages(context: ContentReader, input: CursorPageInpu
 
 export async function getConversation(context: ContentReader, id: string) {
   const row = await conversationRecord(context, id)
-  const [customer] = await context.db.select({
+  const [customerRow] = await context.db.select({
     id: user.id, name: user.name, image: user.image,
     isAnonymous: sql<boolean>`coalesce(${user.isAnonymous}, false)`,
-    email: sql<string | null>`CASE WHEN ${user.isAnonymous} IS TRUE THEN NULL ELSE ${user.email} END`,
+    email: user.email,
   }).from(user).where(eq(user.id, row.userId))
+  let customerEmail: string | null = null
+  if (customerRow && !customerRow.isAnonymous) {
+    customerEmail = isPlaceholderExternalEmail(customerRow.email)
+      ? await resolveExternalDisplayEmail(context.db, context.orgId, row.userId)
+      : customerRow.email
+  }
+  const customer = customerRow
+    ? { ...customerRow, email: customerEmail }
+    : undefined
   const [assignee] = row.assigneeUserId
     ? await context.db.select({ id: user.id, name: user.name, image: user.image }).from(user).where(eq(user.id, row.assigneeUserId))
     : [null]
-  const sourceFeedback = await context.db.select({ id: post.id, slug: post.slug, title: post.title, status: post.status })
-    .from(post).where(and(eq(post.orgId, context.orgId), eq(post.sourceConversationId, id)))
+  const sourceFeedbackRows = await context.db.select({ id: post.id, slug: post.slug, title: post.title, status: post.status, visibility: post.visibility })
+    .from(post).where(and(
+      eq(post.orgId, context.orgId),
+      sql`(${post.sourceConversationId} = ${id}::uuid OR EXISTS (SELECT 1 FROM post_external_link pel WHERE pel.org_id = ${post.orgId} AND pel.post_id = ${post.id} AND pel.conversation_id = ${id}::uuid))`,
+    ))
     .orderBy(desc(post.createdAt), desc(post.id)).limit(20)
+  const sourceFeedback = sourceFeedbackRows.map(r => ({ ...r, visibility: r.visibility === 'private' ? ('private' as const) : ('public' as const) }))
   const preview = await listMessages(context, { conversationId: id, limit: 5, sort: 'created_desc' })
   return {
     id: row.id,

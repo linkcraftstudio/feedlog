@@ -15,6 +15,8 @@ export function usePermission(authorId: Ref<string | undefined> | ComputedRef<st
   const userId = computed(() => session.value?.user?.id)
   // A suspended member keeps a role but none of its capabilities.
   const role = computed(() => ctx.value.suspended ? null : ctx.value.role)
+  // Same predicate the server uses to grant access to private feedback.
+  const isTeamMember = computed(() => isActiveTeamRole(role.value))
   const isOrgOwner = computed(() => role.value === 'owner')
   const isOwner = computed(() => !!authorId.value && userId.value === authorId.value)
 
@@ -52,5 +54,5 @@ export function usePermission(authorId: Ref<string | undefined> | ComputedRef<st
 
   const showMenu = computed(() => canEdit.value || canDelete.value)
 
-  return { isOrgManager, isOrgOwner, isOwner, canModerate, canAccessInbox, canEdit, canDelete, showMenu }
+  return { isTeamMember, isOrgManager, isOrgOwner, isOwner, canModerate, canAccessInbox, canEdit, canDelete, showMenu }
 }

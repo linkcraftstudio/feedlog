@@ -1,12 +1,15 @@
 import { and, count, desc, eq, sql } from 'drizzle-orm'
 import { post, postUnread } from '#layers/feedlog/server/db/schemas'
+import { normalizeFeedbackVisibility } from '#layers/feedlog/server/utils/feedback-visibility'
 import type { CursorPaginatedList } from '#layers/feedlog/shared/types/pagination'
+import type { FeedbackVisibility } from '#layers/feedlog/shared/utils/feedback-visibility'
 
 export interface WidgetFeedbackItem {
   id: string
   slug: string
   title: string
   status: string
+  visibility: FeedbackVisibility
   voteCount: number
   createdAt: Date
   unread: boolean
@@ -18,6 +21,8 @@ export interface WidgetFeedbackItem {
 // `total` rides along so the header can count posts without paging to the end.
 export default defineEventHandler(async (event): Promise<CursorPaginatedList<WidgetFeedbackItem> & { total: number }> => {
   const { session, orgId } = await requireAuthInOrg(event)
+  // The visitor's own list, private feedback included.
+  setResponseHeader(event, 'Cache-Control', 'private, no-store')
   const userId = session.user.id
   const query = getQuery(event)
   const cursor = query.cursor as string | undefined
@@ -41,6 +46,7 @@ export default defineEventHandler(async (event): Promise<CursorPaginatedList<Wid
       slug: post.slug,
       title: post.title,
       status: post.status,
+      visibility: post.visibility,
       voteCount: post.voteCount,
       createdAt: post.createdAt,
       unreadAt: postUnread.createdAt,
@@ -57,6 +63,7 @@ export default defineEventHandler(async (event): Promise<CursorPaginatedList<Wid
     slug: r.slug,
     title: r.title,
     status: r.status,
+    visibility: normalizeFeedbackVisibility(r.visibility),
     voteCount: r.voteCount,
     createdAt: r.createdAt,
     unread: r.unreadAt !== null,

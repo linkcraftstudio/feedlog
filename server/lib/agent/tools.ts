@@ -24,7 +24,8 @@ import { readWebSourcePage } from '../../services/web-source'
 
 interface FeedbackRow {
   id: string; author_id: string; title: string; content: string; slug: string
-  status: string; board_id: string; board_name: string | null; vote_count: number
+  status: string; visibility: string; board_id: string; board_name: string | null; vote_count: number
+  merged_to?: string | null
   has_voted: boolean; subscribed: boolean; edit_window_open: boolean; community_activity: boolean
 }
 type Effect = { id: string; kind: string; triggerId: string; feedbackId?: string }
@@ -75,8 +76,9 @@ export function feedlogTools(event: H3Event, actor: Actor, conversationId: strin
     return p.author_id === actor.customerId && ids.has(p.id) && p.edit_window_open && !p.community_activity
   }
   function feedbackDetails(p: FeedbackRow, ids: Set<string>) {
+    const visibility = p.visibility === 'private' ? 'private' as const : 'public' as const
     return { feedback_id: p.id, title: p.title, content: p.content, slug: p.slug, url: new URL(`/p/${p.slug}`, getRequestURL(event).origin).href,
-      status: p.status, board_name: p.board_name, vote_count: p.vote_count, has_voted: p.has_voted, subscribed: p.subscribed,
+      status: p.status, visibility, is_author: p.author_id === actor.customerId, board_name: p.board_name, vote_count: p.vote_count, has_voted: p.has_voted, subscribed: p.subscribed,
       editable: feedbackEditable(p, ids) }
   }
   async function postRow(client: Pick<PoolClient, 'query'>, id: string, forUpdate = false) {
@@ -84,13 +86,15 @@ export function feedlogTools(event: H3Event, actor: Actor, conversationId: strin
       EXISTS(SELECT 1 FROM post_subscription s WHERE s.post_id=p.id AND s.user_id=$3) AS subscribed,
       p.created_at>now()-interval '10 minutes' AS edit_window_open,
       (EXISTS(SELECT 1 FROM vote v WHERE v.post_id=p.id AND v.user_id<>$3) OR EXISTS(SELECT 1 FROM comment c WHERE c.post_id=p.id AND c.author_id<>$3)) AS community_activity
-      FROM post p LEFT JOIN board b ON b.id=p.board_id AND b.org_id=p.org_id WHERE p.id=$1 AND p.org_id=$2 AND p.merged_to IS NULL${forUpdate ? ' FOR UPDATE OF p' : ''}`, [id, actor.orgId, actor.customerId])
+      FROM post p LEFT JOIN board b ON b.id=p.board_id AND b.org_id=p.org_id
+      WHERE p.id=$1 AND p.org_id=$2 AND p.merged_to IS NULL AND (p.visibility='public' OR p.author_id=$3)${forUpdate ? ' FOR UPDATE OF p' : ''}`, [id, actor.orgId, actor.customerId])
     if (!p) throw new Error('Feedback not found or already merged')
     return p
   }
   function card(p: FeedbackRow, type: FeedbackPart['type'], comment?: { id: string; content: string }): FeedbackPart {
+    const visibility = p.visibility === 'private' ? 'private' as const : 'public' as const
     return { type, feedback_id: p.id, slug: p.slug, title: p.title, board_id: p.board_id, board_name: p.board_name ?? 'Feedback',
-      status_id: p.status, vote_count: p.vote_count, has_voted: p.has_voted,
+      status_id: p.status, visibility, vote_count: p.vote_count, has_voted: p.has_voted,
       ...(comment ? { comment_id: comment.id, comment_text: comment.content } : {}) } as FeedbackPart
   }
   function tool<T extends z.ZodType>(name: string, description: string, inputSchema: T, execute: (input: z.infer<T>) => Promise<unknown>) {
@@ -204,33 +208,73 @@ export function feedlogTools(event: H3Event, actor: Actor, conversationId: strin
       return { referenced: selected.length }
     }),
     list_help_articles: tool('list_help_articles', 'Browse AI-enabled help article IDs, titles, descriptions, and collections. Pass nextOffset until null when more entries are needed.', z.object({ offset: z.number().int().nonnegative().default(0), limit: z.number().int().min(1).max(100).default(50) }).strict(), input => listHelpCatalog(pool, actor.orgId, { ...input, preferredLocale: promptContext.preferredLocale })),
-    list_feedback_boards: tool('list_feedback_boards', 'List valid feedback boards. Select a relevant board before creating feedback.', z.object({}), async () => (await pool.query('SELECT id,name,description FROM board WHERE org_id=$1 ORDER BY position,id', [actor.orgId])).rows),
-    search_feedback: tool('search_feedback', 'Search public feedback posts (known issues, bugs, and existing feature requests with their statuses). Results are ranked candidates; compare their details with the customer\'s actual need before treating them as duplicates or voting. editable indicates whether this Agent can edit the feedback for the current customer in this conversation, not the customer\'s general editing permissions.', z.object({ query: z.string().trim().min(1).max(300).describe('A concise description of the customer\'s problem or requested improvement, including conditions that distinguish it. Use natural language in the customer\'s language or another appropriate language.') }), async ({ query }) => {
-      const matches = await searchSimilarByText(query, { orgId: actor.orgId, userId: actor.customerId, limit: 8, embeddingTimeoutMs: 5000 })
-      if (!matches.length) return []
-      const ids = await createdIds('feedback')
-      return Promise.all(matches.map(async match => {
-        const p = await postRow(pool, match.id)
-        const { content, ...details } = feedbackDetails(p, ids)
-        return { ...details, summary: generateExcerpt(content) }
-      }))
-    }),
+    list_feedback_boards: tool('list_feedback_boards', 'List valid feedback boards. Select a relevant board before creating feedback. default_visibility "private" means feedback created there is visible only to this customer and the team, and cannot be voted on.', z.object({}), async () => (await pool.query('SELECT id,name,description,default_visibility FROM board WHERE org_id=$1 ORDER BY position,id', [actor.orgId])).rows),
+    search_feedback: tool(
+      'search_feedback',
+      'Search visible feedback posts (public feedback and this customer\'s own private feedback, including known issues, bugs, and existing feature requests with their statuses). When the customer asks to list or count their own submitted feedback (e.g. "what feedback have I submitted?"), set mine_only=true and omit query to retrieve their full list and exact total (follow next_offset until null if paginated) — never report a keyword search\'s top-8 candidate count as the customer\'s total feedback count. For topic/duplicate lookup, pass query (results are up to 8 ranked candidates; compare details before treating as duplicates or voting). is_author indicates whether the current customer submitted the post — never describe posts with is_author=false as the customer\'s own submissions. editable indicates whether this Agent can edit the feedback for the current customer in this conversation, not the customer\'s general editing permissions.',
+      z.object({
+        query: z.string().max(300).nullish().describe('A concise description of the customer\'s problem or requested improvement for topic search. Omit when listing all feedback submitted by this customer with mine_only=true.'),
+        mine_only: z.boolean().nullish().describe('Set true when the customer asks to view or count all feedback they submitted themselves.'),
+        offset: z.number().int().min(0).nullish().describe('Pagination offset used with mine_only=true when next_offset is returned.'),
+      }),
+      async ({ query, mine_only, offset }) => {
+        const trimmedQuery = query?.trim() || undefined
+        const pageOffset = offset ?? 0
+        const ids = await createdIds('feedback')
+        if (mine_only || !trimmedQuery) {
+          const pageSize = 50
+          const needle = trimmedQuery ?? null
+          const [{ rows: countRows }, { rows }] = await Promise.all([
+            pool.query<{ total: number }>(
+              'SELECT count(*)::int AS total FROM post p WHERE p.org_id=$1 AND p.author_id=$2 AND ($3::text IS NULL OR strpos(lower(p.title), lower($3)) > 0 OR strpos(lower(p.content), lower($3)) > 0)',
+              [actor.orgId, actor.customerId, needle],
+            ),
+            pool.query<FeedbackRow>(
+              `SELECT p.*, b.name AS board_name,
+                EXISTS(SELECT 1 FROM vote v WHERE v.post_id=p.id AND v.user_id=$2) AS has_voted,
+                EXISTS(SELECT 1 FROM post_subscription s WHERE s.post_id=p.id AND s.user_id=$2) AS subscribed,
+                (p.merged_to IS NULL AND p.created_at>now()-interval '10 minutes') AS edit_window_open,
+                (EXISTS(SELECT 1 FROM vote v WHERE v.post_id=p.id AND v.user_id<>$2) OR EXISTS(SELECT 1 FROM comment c WHERE c.post_id=p.id AND c.author_id<>$2)) AS community_activity
+              FROM post p LEFT JOIN board b ON b.id=p.board_id AND b.org_id=p.org_id
+              WHERE p.org_id=$1 AND p.author_id=$2 AND ($3::text IS NULL OR strpos(lower(p.title), lower($3)) > 0 OR strpos(lower(p.content), lower($3)) > 0)
+              ORDER BY p.created_at DESC, p.id DESC
+              LIMIT $4 OFFSET $5`,
+              [actor.orgId, actor.customerId, needle, pageSize, pageOffset],
+            ),
+          ])
+          const total = countRows[0]?.total ?? 0
+          const items = rows.map(p => {
+            const { content, ...details } = feedbackDetails(p, ids)
+            return { ...details, merged: p.merged_to !== null, summary: generateExcerpt(content) }
+          })
+          return { total, next_offset: pageOffset + items.length < total ? pageOffset + items.length : null, items }
+        }
+        const matches = await searchSimilarByText(trimmedQuery, { orgId: actor.orgId, userId: actor.customerId, limit: 8, embeddingTimeoutMs: 5000, visibilityScope: { mode: 'author_or_public', authorId: actor.customerId } })
+        if (!matches.length) return []
+        return Promise.all(matches.map(async match => {
+          const p = await postRow(pool, match.id)
+          const { content, ...details } = feedbackDetails(p, ids)
+          return { ...details, summary: generateExcerpt(content) }
+        }))
+      },
+    ),
     get_feedback: tool('get_feedback', 'Read full feedback, vote/subscription status and visible comments. editable requires ownership, creation in this conversation within ten minutes, and no other users\' votes or comments. Use comments for additions when editing is unavailable. Pass next_comments_cursor to read more comments.', idInput.extend({ comments_cursor: z.uuid().optional() }).strict(), async ({ feedback_id, comments_cursor }) => {
       const p = await postRow(pool, feedback_id)
       const { rows } = await pool.query("SELECT id,author_id,content,created_at,edited_at FROM comment WHERE post_id=$1 AND type='comment' AND ($2::uuid IS NULL OR id>$2) ORDER BY id LIMIT 21", [feedback_id, comments_cursor ?? null])
       const ids = await createdIds('comment')
       return { feedback: feedbackDetails(p, await createdIds('feedback')), comments: rows.slice(0, 20).map(c => ({ comment_id: c.id, content: c.content, created_at: c.created_at, edited_at: c.edited_at, editable: c.author_id === actor.customerId && ids.has(c.id) })), next_comments_cursor: rows.length > 20 ? rows[19].id : null }
     }),
-    create_feedback: tool('create_feedback', 'Create one public feedback post per customer message on a valid board_id. Returns the saved post; retries return the already-created post.', z.object({ title: z.string().min(1).max(200), content: z.string().min(1).max(10000), board_id: z.uuid(), images: imageInput }), async input => {
+    create_feedback: tool('create_feedback', 'Create one feedback post per customer message on a valid board_id. Visibility follows the selected board\'s default setting. Returns the saved post; retries return the already-created post.', z.object({ title: z.string().min(1).max(200), content: z.string().min(1).max(10000), board_id: z.uuid(), images: imageInput }), async input => {
       input.content = await attachImages(input.content, input.images)
       await assertGuestMay(event, actor.session, 'allowPost')
       const { saved, created } = await write(async client => {
         await active(client)
-        const { rowCount } = await client.query('SELECT id FROM board WHERE id=$1 AND org_id=$2', [input.board_id, actor.orgId])
-        if (!rowCount) throw new Error('Board is not available')
+        const { rows: [boardRow] } = await client.query<{ id: string; default_visibility: string }>('SELECT id, default_visibility FROM board WHERE id=$1 AND org_id=$2', [input.board_id, actor.orgId])
+        if (!boardRow) throw new Error('Board is not available')
+        const visibility = boardRow.default_visibility === 'private' ? 'private' : 'public'
         const effect = await reserve('feedback')
         const slug = `${slugify(input.title, { lower: true, strict: true }).slice(0, 80)}-${effect.id.slice(-8)}`
-        const { rowCount: created } = await client.query(`INSERT INTO post (id,org_id,author_id,board_id,title,content,excerpt,slug,content_hash,source_conversation_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (id) DO NOTHING`, [effect.id, actor.orgId, actor.customerId, input.board_id, input.title, input.content, generateExcerpt(input.content), slug, hash(input.title, input.content), conversationId])
+        const { rowCount: created } = await client.query(`INSERT INTO post (id,org_id,author_id,board_id,title,content,excerpt,slug,content_hash,source_conversation_id,visibility) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (id) DO NOTHING`, [effect.id, actor.orgId, actor.customerId, input.board_id, input.title, input.content, generateExcerpt(input.content), slug, hash(input.title, input.content), conversationId, visibility])
         if (created) {
           await client.query('INSERT INTO post_search (post_id,org_id,search_text) VALUES ($1,$2,$3)', [effect.id, actor.orgId, stripMarkdown(`${input.title}\n${input.content}`)])
           if (!isActorAdmin(actor.session as OrgListSession, actor.orgId)) await client.query('INSERT INTO post_subscription (post_id,user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [effect.id, actor.customerId])
@@ -267,10 +311,13 @@ export function feedlogTools(event: H3Event, actor: Actor, conversationId: strin
       }
       return { changed, feedback: feedbackDetails(saved, await createdIds('feedback')) }
     }),
-    upvote_and_subscribe_feedback: tool('upvote_and_subscribe_feedback', 'Ensure a vote and subscription only when the customer explicitly expresses the same need or requests voting. Admin accounts can vote but cannot subscribe.', idInput, async ({ feedback_id }) => {
+    upvote_and_subscribe_feedback: tool('upvote_and_subscribe_feedback', 'Ensure a vote and subscription only when the customer explicitly expresses the same need or requests voting. Voting is disabled on private feedback. Admin accounts can vote on public feedback but cannot subscribe.', idInput, async ({ feedback_id }) => {
       await assertGuestMay(event, actor.session, 'allowVote')
       return write(async client => {
-        await active(client); await postRow(client, feedback_id)
+        await active(client)
+        // Row lock: serializes with a concurrent public → private switch.
+        const p = await postRow(client, feedback_id, true)
+        if (p.visibility === 'private') throw new Error('Voting is disabled for private feedback')
         const { rowCount } = await client.query('INSERT INTO vote (post_id,user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [feedback_id, actor.customerId])
         if (rowCount) await client.query('UPDATE post SET vote_count=vote_count+1 WHERE id=$1', [feedback_id])
         const subscribed = !isActorAdmin(actor.session as OrgListSession, actor.orgId)

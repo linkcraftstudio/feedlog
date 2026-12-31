@@ -122,6 +122,13 @@ async function handleDelete(board: BoardItem) {
                   <span class="text-xs text-muted-foreground bg-background px-2 py-0.5 rounded-full font-medium">
                     {{ $t('dashboard.boards.posts', { count: board.postCount ?? 0 }) }}
                   </span>
+                  <span
+                    v-if="board.defaultVisibility === 'private'"
+                    class="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-full"
+                  >
+                    <Icon name="lucide:lock" size="11" />
+                    {{ $t('privateFeedback.defaultPrivateBadge') }}
+                  </span>
                 </div>
                 <p class="text-sm text-muted-foreground truncate">{{ board.description || $t('dashboard.boards.noDescription') }}</p>
               </div>

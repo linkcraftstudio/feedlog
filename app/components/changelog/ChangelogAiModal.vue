@@ -11,7 +11,8 @@ const emit = defineEmits<{
 }>()
 
 const selectedFeedbackIds = ref<string[]>([])
-const selectedFeedback = ref<{ id: string; title: string }[]>([])
+const selectedFeedback = ref<{ id: string; title: string; visibility?: FeedbackVisibility }[]>([])
+const hasPrivateSelected = computed(() => selectedFeedback.value.some(item => item.visibility === 'private'))
 const selectedStyle = ref<AiStyle>('concise')
 const changeContent = ref('')
 const generating = ref(false)
@@ -110,7 +111,7 @@ function removeFeedback(id: string) {
   selectedFeedback.value = selectedFeedback.value.filter(i => i.id !== id)
 }
 
-function handlePickerConfirm(items: { id: string; title: string }[]) {
+function handlePickerConfirm(items: { id: string; title: string; visibility?: FeedbackVisibility }[]) {
   selectedFeedback.value = items
   selectedFeedbackIds.value = items.map(i => i.id)
   showPickerModal.value = false
@@ -189,8 +190,12 @@ async function handleGenerateAndApply() {
                 <div
                   v-for="item in selectedFeedback"
                   :key="item.id"
-                  class="inline-flex h-7 items-center gap-1.5 rounded-full border border-border bg-muted/30 pl-3 pr-1.5 text-xs font-medium text-foreground"
+                  class="inline-flex h-7 items-center gap-1.5 rounded-full border pl-3 pr-1.5 text-xs font-medium"
+                  :class="item.visibility === 'private'
+                    ? 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300'
+                    : 'border-border bg-muted/30 text-foreground'"
                 >
+                  <Icon v-if="item.visibility === 'private'" name="lucide:lock" size="11" class="shrink-0" />
                   <span class="max-w-[200px] truncate">{{ item.title }}</span>
                   <div class="flex items-center ml-0.5 gap-0.5">
                     <button
@@ -203,6 +208,13 @@ async function handleGenerateAndApply() {
                     </button>
                   </div>
                 </div>
+              </div>
+              <div
+                v-if="hasPrivateSelected"
+                class="flex items-start gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300"
+              >
+                <Icon name="lucide:alert-triangle" size="14" class="mt-0.5 shrink-0" />
+                <span>{{ $t('privateFeedback.changelogPrivateWarning') }}</span>
               </div>
             </div>
           </section>

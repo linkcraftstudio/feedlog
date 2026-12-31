@@ -13,10 +13,12 @@ export const conversationItem = pgTable('conversation_item', {
   authorUserId: text('author_user_id').references(() => user.id), content: jsonb().$type<Content>().notNull(),
   requestHash: text('request_hash'),
   context: jsonb().$type<PageContext>(), agentRunId: uuid('agent_run_id'),
+  externalMessageId: text('external_message_id'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t): PgTableExtraConfigValue[] => [
   foreignKey({ columns: [t.agentRunId], foreignColumns: [agentRun.id] }),
   uniqueIndex('agent_item_conversation_seq').on(t.conversationId, t.seq), uniqueIndex('agent_item_run').on(t.agentRunId),
+  uniqueIndex('uq_conversation_item_external_msg').on(t.externalMessageId).where(sql`${t.externalMessageId} IS NOT NULL`),
   check('item_id', sql`length(${t.id}) BETWEEN 1 AND 100`),
   check('item_seq', sql`${t.seq} > 0`),
   check('item_request_hash', sql`${t.requestHash} IS NULL OR ${t.requestHash} ~ '^[0-9a-f]{64}$'`),

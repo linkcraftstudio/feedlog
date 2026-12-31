@@ -1,5 +1,8 @@
 <script setup lang="ts">
 usePageOg({ kind: 'roadmap' })
+if (import.meta.server) {
+  useResponseHeader('Cache-Control').value = 'private, no-store'
+}
 
 const postDetailStore = usePostDetailStore()
 const showDetail = ref(false)

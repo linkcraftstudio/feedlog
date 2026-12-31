@@ -88,7 +88,7 @@ watch(() => route.path, () => { mobileNavOpen.value = false })
 <template>
   <div class="min-h-screen flex flex-col bg-background text-foreground font-body">
     <!-- Top navigation bar -->
-    <header class="fixed top-0 left-0 right-0 z-50 border-b border-border bg-background/80 backdrop-blur-md w-full transition-colors duration-300">
+    <header class="fixed top-0 left-0 right-0 z-40 border-b border-border bg-background/80 backdrop-blur-md w-full transition-colors duration-300">
       <!-- Main bar -->
       <div class="h-14 md:h-20 flex items-center justify-between gap-2 px-3 sm:px-4 md:px-6 xl:px-10">
         <!-- Left: Hamburger (mobile) + Logo + Navigation (desktop) -->

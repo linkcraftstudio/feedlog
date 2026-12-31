@@ -26,6 +26,7 @@ export async function searchPostsBySemantic(embedding: number[], opts: SemanticO
       title: post.title,
       excerpt: post.excerpt,
       status: post.status,
+      visibility: post.visibility,
       boardId: post.boardId,
       voteCount: post.voteCount,
       commentCount: post.commentCount,

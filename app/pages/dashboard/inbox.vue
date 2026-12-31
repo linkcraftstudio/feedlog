@@ -12,6 +12,7 @@ import InboxCustomerDetails from '#layers/feedlog/app/components/inbox/CustomerD
 import InboxQueueNav from '#layers/feedlog/app/components/inbox/QueueNav.vue'
 import InboxRowMenu from '#layers/feedlog/app/components/inbox/RowMenu.vue'
 import InboxComposer from '#layers/feedlog/app/components/inbox/Composer.vue'
+import InboxLinkFeedbackModal from '#layers/feedlog/app/components/inbox/LinkFeedbackModal.vue'
 import { INBOX_STATUS_FILTERS, inboxStatusFilter, type InboxStatusFilter } from '#layers/feedlog/app/composables/useInboxStatus'
 import {
   deriveConversationCustomerLocale,
@@ -543,11 +544,13 @@ const isMentions = computed(() => queue.value === 'mentions')
 const filters = reactive<{
   q: string
   status: InboxStatusFilter
+  channel: 'all' | 'widget' | 'slack'
   assignee: 'anyone' | 'unassigned' | string
   priority: 'all' | 'normal' | 'high'
 }>({
   q: '',
   status: initialHasConversation ? 'all' : (initialQueryStatus ?? 'open'),
+  channel: 'all',
   assignee: 'anyone',
   priority: 'all',
 })
@@ -579,7 +582,21 @@ const assigneeFilterLabel = computed(() => {
 })
 
 const hasFilters = computed(
-  () => !!filters.q.trim() || filters.priority !== 'all' || (queue.value === 'all' && (filters.status !== 'all' || filters.assignee !== 'anyone')),
+  () => !!filters.q.trim() || filters.channel !== 'all' || filters.priority !== 'all' || (queue.value === 'all' && (filters.status !== 'all' || filters.assignee !== 'anyone')),
+)
+
+const linkFeedbackOpen = ref(false)
+const linkFeedbackMessage = ref<InboxMessage | null>(null)
+function openLinkFeedbackModal(item: InboxMessage) {
+  linkFeedbackMessage.value = item
+  linkFeedbackOpen.value = true
+}
+const channelFilterLabel = computed(() =>
+  filters.channel === 'slack'
+    ? t('integrations.inbox.channelSlack')
+    : filters.channel === 'widget'
+      ? t('integrations.inbox.channelWidget')
+      : t('integrations.inbox.channelAll'),
 )
 
 const rows = ref<(InboxConversation & { customer: InboxCustomer })[]>([])
@@ -929,6 +946,7 @@ async function refreshList(more = false) {
           query: {
             queue: queue.value,
             status: filters.status,
+            channel: filters.channel,
             ...(queue.value === 'all' ? { assignee: filters.assignee } : {}),
             priority: filters.priority,
             q: filters.q,
@@ -1205,6 +1223,9 @@ async function executeCommand(action: string, extra: Record<string, unknown> = {
       `/api/admin/inbox/conversations/${id}/${action === 'reply' ? 'replies' : 'actions'}`,
       { method: 'POST', retry: 0, body },
     )
+    if (action === 'reply' && result.slackDelivery?.status === 'failed') {
+      toast.error(t('integrations.inbox.slackSyncFailed', { error: result.slackDelivery.error || 'unknown' }))
+    }
     pending.delete(id)
     const row = rows.value.find((r) => r.id === id)
     if (row) {
@@ -1466,6 +1487,7 @@ async function closeConversation() {
 
 function resetFilters() {
   filters.q = ''
+  filters.channel = 'all'
   filters.priority = 'all'
   if (queue.value === 'all') {
     filters.status = 'all'
@@ -1508,7 +1530,7 @@ async function uploadFiles(files: File[]) {
 }
 
 watch(
-  () => [filters.status, filters.assignee, filters.priority, activeSort.value, mentionFilter.value],
+  () => [filters.status, filters.channel, filters.assignee, filters.priority, activeSort.value, mentionFilter.value],
   () => {
     checkedIds.clear()
     void refreshList()
@@ -1589,6 +1611,7 @@ const { data: initialList, error: initialListError, status: initialListStatus } 
   query: {
     queue: queue.value,
     status: filters.status,
+    channel: filters.channel,
     ...(queue.value === 'all' ? { assignee: filters.assignee } : {}),
     priority: filters.priority,
     q: filters.q,
@@ -1649,6 +1672,34 @@ watch(
               >
                 <Icon name="lucide:search" size="16" />
               </Button>
+              <DropdownMenu v-if="!isMentions">
+                <DropdownMenuTrigger as-child>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    class="relative size-8 text-muted-foreground hover:bg-secondary/50 hover:text-foreground dark:hover:bg-secondary/50"
+                    :class="filters.channel !== 'all' ? 'bg-primary/10 text-primary' : ''"
+                    :title="t('integrations.inbox.filterChannel')"
+                    :aria-label="t('integrations.inbox.filterChannel')"
+                    data-testid="inbox-channel-filter"
+                  >
+                    <Icon name="lucide:list-filter" size="16" />
+                    <span v-if="filters.channel !== 'all'" class="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-primary" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" class="w-44">
+                  <DropdownMenuLabel class="text-xs">{{ t('integrations.inbox.filterChannel') }}</DropdownMenuLabel>
+                  <FilterOptionItem :selected="filters.channel === 'all'" @select="filters.channel = 'all'">
+                    {{ t('integrations.inbox.channelAll') }}
+                  </FilterOptionItem>
+                  <FilterOptionItem :selected="filters.channel === 'widget'" @select="filters.channel = 'widget'">
+                    {{ t('integrations.inbox.channelWidget') }}
+                  </FilterOptionItem>
+                  <FilterOptionItem :selected="filters.channel === 'slack'" @select="filters.channel = 'slack'">
+                    {{ t('integrations.inbox.channelSlack') }}
+                  </FilterOptionItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
               <Button
                 variant="ghost"
                 size="icon"
@@ -1902,6 +1953,19 @@ watch(
               </DropdownMenu>
             </template>
           </div>
+          <div v-if="!isMentions && filters.channel !== 'all'" class="mt-2 flex items-center gap-1.5">
+            <span class="inline-flex items-center gap-1.5 rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary">
+              <span>{{ t('integrations.inbox.channelChip', { channel: channelFilterLabel }) }}</span>
+              <button
+                type="button"
+                class="ml-0.5 rounded-full p-0.5 hover:bg-primary/15"
+                :aria-label="t('inbox.clearFilters')"
+                @click="filters.channel = 'all'"
+              >
+                <Icon name="lucide:x" size="10" />
+              </button>
+            </span>
+          </div>
         </div>
 
         <div ref="listContainer" class="min-h-0 flex-1 overflow-y-auto" @scroll.passive="scheduleListPreviewTranslate">
@@ -1985,8 +2049,15 @@ watch(
               @keydown.space.self.prevent="select(row.id)"
             >
               <div class="relative grid size-9 shrink-0 place-items-center" @click.stop>
-                <div class="group-hover:!hidden group-focus-within:!hidden" :class="selecting && '!hidden'">
+                <div class="relative group-hover:!hidden group-focus-within:!hidden" :class="selecting && '!hidden'">
                   <UserAvatar :author="row.customer" :size="9" />
+                  <span
+                    v-if="row.channel === 'slack'"
+                    class="absolute -bottom-0.5 -right-0.5 grid size-4 place-items-center rounded-full border border-border bg-card shadow-xs"
+                    :title="row.slackChannelName || 'Slack'"
+                  >
+                    <SlackLogo class="size-2.5" />
+                  </span>
                 </div>
                 <button
                   type="button"
@@ -2376,37 +2447,48 @@ watch(
                       @article="openArticle"
                     />
                   </div>
-                  <DropdownMenu v-if="itemHasLanguageMenu(item) && !translatingItemIds.has(item.id)">
+                  <DropdownMenu v-if="(item.authorType === 'customer' || itemHasLanguageMenu(item)) && !translatingItemIds.has(item.id)">
                     <DropdownMenuTrigger as-child>
                       <button
                         type="button"
                         class="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground/80 opacity-0 transition-opacity hover:bg-secondary hover:text-foreground focus-visible:opacity-100 group-hover/msg:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
-                        :aria-label="itemLangMenuText(item)"
-                        :title="itemLangMenuText(item)"
+                        :aria-label="item.authorType === 'customer' ? t('integrations.inbox.linkFeedback') : itemLangMenuText(item)"
+                        :title="item.authorType === 'customer' ? t('integrations.inbox.linkFeedback') : itemLangMenuText(item)"
                       >
                         <Icon name="lucide:more-horizontal" size="14" />
                       </button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent :align="item.authorType === 'staff' ? 'end' : 'start'" class="min-w-[200px]">
                       <DropdownMenuItem
+                        v-if="item.authorType === 'customer'"
                         class="gap-2 text-xs"
-                        :data-fdl-action="itemHasWorkingVersion(item) ? undefined : 'inbox_message_translate'"
-                        :data-fdl-source="itemHasWorkingVersion(item) ? undefined : 'item'"
-                        @select="toggleItemLanguageQuick(item)"
+                        @select="openLinkFeedbackModal(item)"
                       >
-                        <Icon name="lucide:languages" size="13" class="text-muted-foreground" />
-                        <span>{{ itemLangMenuText(item) }}</span>
+                        <Icon name="lucide:message-square-plus" size="13" class="text-muted-foreground" />
+                        <span>{{ t('integrations.inbox.linkFeedback') }}</span>
                       </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <div class="flex items-center justify-between gap-2 px-2 py-1.5 text-xs">
-                        <span class="text-muted-foreground">{{ t('multilingual.inbox.autoTranslateIncoming') }}</span>
-                        <Switch
-                          data-fdl-action="inbox_auto_translate_incoming_toggle"
-                          data-fdl-source="item_menu"
-                          :model-value="memberPref.autoTranslateIncoming"
-                          @update:model-value="toggleAutoTranslateIncoming(Boolean($event))"
-                        />
-                      </div>
+                      <DropdownMenuSeparator v-if="item.authorType === 'customer' && itemHasLanguageMenu(item)" />
+                      <template v-if="itemHasLanguageMenu(item)">
+                        <DropdownMenuItem
+                          class="gap-2 text-xs"
+                          :data-fdl-action="itemHasWorkingVersion(item) ? undefined : 'inbox_message_translate'"
+                          :data-fdl-source="itemHasWorkingVersion(item) ? undefined : 'item'"
+                          @select="toggleItemLanguageQuick(item)"
+                        >
+                          <Icon name="lucide:languages" size="13" class="text-muted-foreground" />
+                          <span>{{ itemLangMenuText(item) }}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <div class="flex items-center justify-between gap-2 px-2 py-1.5 text-xs">
+                          <span class="text-muted-foreground">{{ t('multilingual.inbox.autoTranslateIncoming') }}</span>
+                          <Switch
+                            data-fdl-action="inbox_auto_translate_incoming_toggle"
+                            data-fdl-source="item_menu"
+                            :model-value="memberPref.autoTranslateIncoming"
+                            @update:model-value="toggleAutoTranslateIncoming(Boolean($event))"
+                          />
+                        </div>
+                      </template>
                     </DropdownMenuContent>
                   </DropdownMenu>
                 </div>
@@ -2536,6 +2618,14 @@ watch(
     </div>
 
     <PostDetailModal v-model:open="feedbackOpen" :slug="feedbackSlug" @updated="loadFeedback()" />
+    <InboxLinkFeedbackModal
+      v-if="detail"
+      v-model:open="linkFeedbackOpen"
+      :conversation-id="detail.conversation.id"
+      :message="linkFeedbackMessage"
+      :subtitle="[detail.conversation.slackChannelName, authorName(linkFeedbackMessage?.author || detail.customer)].filter(Boolean).join(' · ')"
+      @linked="loadFeedback()"
+    />
     <Sheet v-model:open="drawer">
       <SheetContent side="right" class="overflow-y-auto p-0">
         <SheetTitle class="sr-only">{{ t('inbox.customerDetails') }}</SheetTitle>
