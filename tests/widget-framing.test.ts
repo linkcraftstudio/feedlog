@@ -59,9 +59,9 @@ test('ordinary pages and paths that only resemble widget routes remain protected
   }
 })
 
-test('API response headers are left to their existing handlers', async () => {
+test('API and hosted widget script response headers are left to their own handlers', async () => {
   const request = createRequest(['en', 'zh'])
-  for (const path of ['/api/widget/config', '/api/auth/get-session']) {
+  for (const path of ['/api/widget/config', '/api/auth/get-session', '/widget.js']) {
     const response = await request(new Request(`https://feedback.example.com${path}`))
     assert.equal(response.headers.get('content-security-policy'), null, path)
   }

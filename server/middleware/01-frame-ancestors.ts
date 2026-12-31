@@ -19,8 +19,9 @@ export default defineEventHandler((event) => {
   // event.path carries the query string, so compare against the pathname only.
   const path = event.path.split('?')[0] ?? ''
 
-  // API routes are not framable surfaces; a header there is noise.
-  if (path.startsWith('/api/')) return
+  // API routes and the hosted widget script are not framable documents; a
+  // frame-ancestors header there is noise.
+  if (path.startsWith('/api/') || path === '/widget.js') return
 
   const i18n = useRuntimeConfig(event).public.i18n as {
     locales?: Array<string | { code: string }>

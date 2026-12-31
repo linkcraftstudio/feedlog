@@ -31,6 +31,7 @@
     "@better-auth/mcp": "1.7.6",
     "@better-auth/oauth-provider": "1.7.6",
     "@better-auth/utils": "0.4.2",
+    "@feedlog/widget-runtime": "^1.0.0",
     "@codemirror/commands": "6.10.3",
     "@codemirror/lang-markdown": "6.5.0",
     "@codemirror/language": "6.12.2",

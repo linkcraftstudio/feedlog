@@ -103,6 +103,7 @@ export default defineNuxtConfig({
     // and vercel presets where NuxtHub's R2 / Vercel Blob driver applies.
     resolver.resolve('./modules/blob-s3/module'),
     resolver.resolve('./modules/widget-preload/module'),
+    resolver.resolve('./modules/widget-script/module'),
   ],
   shadcn: {
     prefix: '',
@@ -162,6 +163,15 @@ export default defineNuxtConfig({
     '/*/widget/embed': {
       ssr: false,
       headers: { 'cache-control': 'public, max-age=300, stale-while-revalidate=600' },
+    },
+    '/widget.js': {
+      sitemap: false,
+      robots: false,
+      headers: {
+        'cache-control': 'public, max-age=300, stale-while-revalidate=86400',
+        'access-control-allow-origin': '*',
+        'cross-origin-resource-policy': 'cross-origin',
+      },
     },
   },
 
